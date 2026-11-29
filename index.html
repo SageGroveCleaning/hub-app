@@ -571,11 +571,11 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
 <div id="gate" hidden></div>
 
 <script src="vendor/supabase.js"></script>
-<script src="hub.js?v=2026.11.29.2"></script>
+<script src="hub.js?v=2026.11.29.3"></script>
 <script>
 (function () {
   'use strict';
-  var PAGE_VERSION = '2026.11.29.2';
+  var PAGE_VERSION = '2026.11.29.3';
   var D = null;
 
   /* ---------- small helpers ---------- */
@@ -1068,6 +1068,8 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       '<div class="note" style="border-top:1px solid var(--tp-line)">New clients whose first clean was in the last 30 days.' + (R.reviewAsked ? ' ' + R.reviewAsked + ' already asked.' : '') + ' The text links to a short page where they rate the clean, and everyone is offered the Google review, happy or not.</div></div>';
     html += sect('Haven\'t booked in a while', '', R.quiet.length ? String(R.quiet.length) : '') + '<div class="glass">' + list(R.quiet, function (r) { return one(r, dots(['Last clean ' + esc(fmtDate(r.last, { month: 'short', day: 'numeric', year: 'numeric' })), esc(r.often), r.price ? money(r.price) + ' a clean' : ''])); }, { max: 8, empty: 'Nobody has gone quiet.' }) +
       '<div class="note" style="border-top:1px solid var(--tp-line)">No clean in 60 days and nothing booked. Regular clients first.' + (R.quietAsked ? ' ' + R.quietAsked + ' texted in the last 90 days are left out.' : '') + '</div></div>';
+    if (R.texted.length) html += sect('Marked as texted', '', 'last 2 weeks') + '<div class="glass">' + list(R.texted, function (t) { return '<div class="rowwrap one"><div class="tp-row static"><span class="tp-t"><b>' + esc(t.name) + '</b><span>' + dots([t.kind === 'review' ? 'Review ask' : 'Check-in', esc(fmtDate(t.at)), t.by ? 'by ' + esc(t.by) : '']) + '</span></span></div><span class="rowacts"><button type="button" class="tp-btn tp-sm tp-ghost" data-unreach="' + esc(t.id) + '">Didn\'t send</button></span></div>'; }, { max: 6 }) +
+      '<div class="note" style="border-top:1px solid var(--tp-line)">Tapping Text marks a client as texted, even if you back out without sending. Tap "Didn\'t send" to put them back on the list.</div></div>';
     html += sect('What clients said', '', R.feedback.length ? String(R.feedback.length) : '') + '<div class="glass">' + list(R.feedback, function (f) { return row({ tile: tile(initial(f.client), f.rating && f.rating <= 3 ? 'tp-amber' : 'tp-green'), title: esc(f.client) + (f.seen ? '' : ' ' + pill('New', 'ok')), sub: stars(f.rating) + (f.rating ? ' · ' : '') + esc(fmtDate(f.at)) + (f.shareOk ? ' · OK to share' : ''), below: f.comments ? esc(f.comments) : '' }); }, { max: 10, empty: 'No answers yet. They show here when a client fills in the feedback page.' }) +
       '<div class="note" style="border-top:1px solid var(--tp-line)">The feedback page: <a href="' + esc(safeUrl(R.page)) + '" target="_blank" rel="noopener">open it</a>.</div></div>';
     if (R.unseen) { R.unseen = 0; call('seeFeedback', []).catch(function () {}); }
@@ -2257,7 +2259,8 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     if (t.closest('[data-todoadd]')) { todoForm(null); return; }
     if (t.closest('[data-cleaneradd]')) { cleanerForm(null); return; }
     if (t.closest('[data-officeclean]')) { officeClean(); return; }
-    var rc = t.closest('[data-reach]'); if (rc) { var a4 = JSON.parse(rc.dataset.reach); call('logOutreach', a4).then(function () { REACH = null; }).catch(function () {}); rc.textContent = 'Texted'; rc.classList.add('tp-ghost'); return; }   // the link itself opens the phone's messages
+    var rc = t.closest('[data-reach]'); if (rc) { var a4 = JSON.parse(rc.dataset.reach); call('logOutreach', a4).then(function () { return call('getOutreach'); }).then(function (j) { REACH = JSON.parse(j); if (view.more === 'reach' && document.visibilityState === 'visible') renderMore(); }).catch(function () {}); rc.textContent = 'Texted'; rc.classList.add('tp-ghost'); return; }
+    var ur = t.closest('[data-unreach]'); if (ur) { ur.disabled = true; call('undoOutreach', [ur.dataset.unreach]).then(function (j) { REACH = JSON.parse(j); renderMore(); TG.toast('Back on the list'); }).catch(function (x) { ur.disabled = false; TG.toast((x && x.message) || 'That didn\'t work.'); }); return; }   // the link itself opens the phone's messages
     var cl2 = t.closest('[data-cleaner]'); if (cl2) { openCleaner(cl2.dataset.cleaner); return; }
     var oc = t.closest('[data-okclash]'); if (oc) { okClash(oc.dataset.okclash); return; }
     if (t.closest('[data-applicantadd]')) { applicantForm(null); return; }

@@ -58,7 +58,7 @@ window.HUBFAKE = (function () {
         add('out', d + '12', 'TRANSFER TO SAVINGS', 1500, 'Owner pay & transfers', 'Owner transfer', 'Owner', 'Owner');
         add('out', d + '15', 'CASH APP*SAM M 0' + m, 1000, 'Cleaner pay', 'Cash App payments'); add('out', d + '15', 'CASH APP*SAM M 1' + m, 1000, 'Cleaner pay', 'Cash App payments'); });
       add('out', '2026-10-20', 'MYSTERY VENDOR 123', 62.54, 'Unknown', 'Unknown charge', '', 'Ask the owner'); add('in', '2026-09-08', 'TRANSFER FROM SAVINGS', 300, 'Owner money in', 'Owner transfer in'); return out; })(),
-    outreach: [{ client_id: 'c6', kind: 'review', at: at(-2), ref: 'aaaaaaaaaaaa' }], feedback: [{ id: 'f1', at: at(-1), ref: null, client_id: null, client_name: '', name: 'Lee', rating: 5, comments: 'Spotless kitchen.', share_ok: true, seen: false }],
+    outreach: [{ id: 'o1', client_id: 'c6', client_name: 'Asked Already', kind: 'review', at: at(-2), ref: 'aaaaaaaaaaaa', by: 'c' }], feedback: [{ id: 'f1', at: at(-1), ref: null, client_id: null, client_name: '', name: 'Lee', rating: 5, comments: 'Spotless kitchen.', share_ok: true, seen: false }],
     officeJobber: {}, debts: [{ id: 'd1', lender: 'Made-up Capital', kind: 'Advance', original: 15000, balance: 9000, payment: 300, payment_every: 'week', due_day: '', notes: '', active: true, updated_at: at(-3) }], money_settings: [],
     bank_rules: [], person_prefs: [], push_subs: [], visit_overrides: [], applicants: [],
     people: [{ id: 'd', name: 'Jamie', email: 'jamie@example.com', phone: '555-0199', jobber_name: 'Alex Sample', role: 'cleaner', active: true, user_id: 'u1' }, { id: 'e', name: 'Robin', email: 'robin@example.com', phone: '', jobber_name: '', role: 'cleaner', active: true, user_id: null }],
@@ -106,6 +106,7 @@ window.HUBFAKE = (function () {
         if (tb === 'people') { if (T.some(function (x) { return x.email === r.email; })) return { data: null, error: { code: '23505', message: 'duplicate key' } }; r = Object.assign({ id: 'pp' + (++seq), active: true, user_id: null }, r); }
         if (tb === 'unavailable' || tb === 'applicants') r = Object.assign({ id: tb.slice(0, 2) + (++seq), created_at: new Date().toISOString(), checkin_done: false, standards_signed: null, checkin_date: null }, r);
         if (tb === 'debts') r = Object.assign({ id: 'debt' + (++seq), active: true, updated_at: new Date().toISOString() }, r);
+        if (tb === 'outreach') r = Object.assign({ id: 'out' + (++seq), at: new Date().toISOString() }, r);
         if (tb === 'offers') r = Object.assign({ status: 'waiting', note: '', answered_at: null }, r);
         var hit = op.t === 'upsert' ? T.filter(function (x) { return op.keys.every(function (k) { return x[k] === r[k]; }); })[0] : null;
         if (hit) { if (!op.ignore) Object.assign(hit, r); out.push(hit); } else { T.push(r); out.push(r); }

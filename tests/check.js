@@ -262,6 +262,11 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
   await s.page.click('#nav [data-tab="more"]'); await s.page.click('#tab-more .seg [data-v="reach"]'); await s.page.waitForTimeout(500);
   const rv = await text(s.page, '#tab-more'); ok(/ask for a review/i.test(rv) && /haven.t booked in a while/i.test(rv) && /what clients said/i.test(rv) && /The hub sends nothing/.test(rv) && /Spotless kitchen/.test(rv), 'Reach out screen shows the three lists and says a person sends each text');
   ok((await s.page.getAttribute('#tab-more [data-reach]', 'href')).startsWith('sms:'), 'the Text button opens the phone\'s messages'); await noSideScroll(s.page, 'reach out'); await s.page.screenshot({ path: path.join(shots, 'reach.png'), fullPage: true });
+  ok(ro.texted.length === 1 && ro.texted[0].name === 'Asked Already' && ro.texted[0].by === 'Riley', 'reach out: lists who was marked as texted, and by whom');
+  await s.page.evaluate(() => { document.querySelector('#tab-more [data-reach]').removeAttribute('href'); }); await s.page.click('#tab-more [data-reach]'); await s.page.waitForTimeout(600);
+  ok(/Pat Firsttime/.test(await text(s.page, '#tab-more .glass:has([data-unreach])')) && /No new client is waiting/.test(await text(s.page, '#tab-more')), 'tapping Text marks the client as texted and moves them to the marked list');
+  await s.page.click('#tab-more [data-unreach]'); await s.page.waitForTimeout(600); const ro2 = await s.page.evaluate(() => window.HUBCALL('getOutreach', []).then(JSON.parse));
+  ok(ro2.review.some(r => r.name === 'Pat Firsttime') && ro2.texted.length === 1, '"Didn\'t send" takes the mark back and the client is on the list again');
   ok(!s.errs.length, 'no page errors on Reach out: ' + s.errs.join(' | ')); await s.ctx.close();
   for (const w of [390, 340]) { const ctx = await browser.newContext({ viewport: { width: w, height: 844 } }); await ctx.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort()); const pg = await ctx.newPage(); const fe = []; pg.on('pageerror', e => fe.push(String(e)));
     let sent = null; await pg.route('**/rpc/submit_feedback', r => { sent = JSON.parse(r.request().postData()); r.fulfill({ contentType: 'application/json', body: 'true' }); });

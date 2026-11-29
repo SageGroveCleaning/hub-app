@@ -1069,17 +1069,20 @@
       .sort(function (a, b) { return (b.regular - a.regular) || time(b.last) - time(a.last); });
     var recent = function (r, days) { return r.asked && now.getTime() - time(r.asked) < days * DAY; };
     return { review: review.filter(function (r) { return !r.asked; }), reviewAsked: review.filter(function (r) { return r.asked; }).length, quiet: quiet.filter(function (r) { return !recent(r, 90); }).slice(0, 60), quietAsked: quiet.filter(function (r) { return recent(r, 90); }).length,
+      texted: log.filter(function (o) { return now.getTime() - time(o.at) < 14 * DAY; }).sort(function (a, b) { return time(b.at) - time(a.at); }).slice(0, 40).map(function (o) { return { id: o.id, name: o.client_name || 'Client', kind: o.kind, at: o.at, by: names[o.by] || '' }; }),
       feedback: fb.map(function (f) { return { id: f.id, at: f.at, client: f.client_name || f.name || 'Someone', name: f.name, rating: f.rating, comments: f.comments, shareOk: f.share_ok, seen: f.seen }; }), unseen: fb.filter(function (f) { return !f.seen; }).length, page: base };
   }
   function loadOutreach() {
     var now = new Date();
-    return Promise.all([ask(sb.rpc('hub_new_clients', { p_days: 30 }), 'New clients'), ask(sb.rpc('hub_clients'), 'Clients'), ask(sb.from('outreach').select('client_id,kind,at').gte('at', new Date(now.getTime() - 200 * DAY).toISOString()).limit(5000), 'Outreach'),
+    return Promise.all([ask(sb.rpc('hub_new_clients', { p_days: 30 }), 'New clients'), ask(sb.rpc('hub_clients'), 'Clients'), ask(sb.from('outreach').select('id,client_id,client_name,kind,at,by').gte('at', new Date(now.getTime() - 200 * DAY).toISOString()).limit(5000), 'Outreach'),
       ask(sb.from('feedback').select('*').order('at', { ascending: false }).limit(100), 'Feedback')]).then(function (r) { return outreachData(r[0], r[1], r[2], r[3], now); });
   }
   var OUTFN = {
     getOutreach: function () { return loadOutreach().then(JSON.stringify); },
     /* Note that someone was texted (the person tapped Text). The ref ties any feedback back to this client. */
     logOutreach: function (clientId, name, kind, ref) { return sb.from('outreach').insert({ client_id: String(clientId), client_name: clean(name, 120), kind: kind === 'review' ? 'review' : 'reengage', ref: String(ref), by: ME && ME.id }).select('id').then(function (r) { saved(r); return '{"ok":true}'; }); },
+    /* The text wasn't sent after all: take the mark back so the client shows on the list again. */
+    undoOutreach: function (id) { return sb.from('outreach').delete().eq('id', String(id)).select('id').then(function (r) { saved(r, 'That mark was already taken back.'); }).then(OUTFN.getOutreach); },
     seeFeedback: function () { return sb.from('feedback').update({ seen: true }).eq('seen', false).select('id').then(function (r) { saved(r); return '{"ok":true}'; }); },
   };
   var PLANFN = {
