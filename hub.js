@@ -7,7 +7,7 @@
     url: 'https://gshpvmuwjpgzmxjqiewp.supabase.co',
     key: 'sb_publishable_fVMD-KLmh2KqUX6t446dCQ_-SAspNaR',
     tz: 'America/New_York',
-    version: '2026.11.28.9',
+    version: '2026.11.28.10',
     graceMin: 10,
     showArrivals: true,  // first clock-in against the visit's start time. Information for the office, not a score sent to anyone.
   };

@@ -527,7 +527,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       <button class="tp-hbtn tp-icon" id="refreshBtn" type="button" title="Get the latest" aria-label="Get the latest"></button>
       <a class="tp-hbtn tp-icon" id="chatBtn" target="_blank" rel="noopener" title="Team chat" aria-label="Team chat in Google Chat" hidden></a>
       <button class="tp-hbtn tp-icon" id="bellBtn" type="button" title="Notices" aria-label="Notices"></button>
-      <button class="tp-hbtn tp-icon" id="askBtn" type="button" title="Ask Claude" aria-label="Ask Claude"></button>
+      <button class="tp-hbtn tp-icon" id="askBtn" type="button" title="Ask A.I.V.A." aria-label="Ask A.I.V.A., the hub assistant"></button>
       <button class="tp-hbtn tp-icon" id="menuBtn" type="button" title="Settings" aria-label="Settings"></button>
     </div>
     <div class="tp-hero">
@@ -551,11 +551,11 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
 <div id="gate" hidden></div>
 
 <script src="vendor/supabase.js"></script>
-<script src="hub.js?v=2026.11.28.9"></script>
+<script src="hub.js?v=2026.11.28.10"></script>
 <script>
 (function () {
   'use strict';
-  var PAGE_VERSION = '2026.11.28.9';
+  var PAGE_VERSION = '2026.11.28.10';
   var D = null;
 
   /* ---------- small helpers ---------- */
@@ -1021,7 +1021,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     var pend = chatPending ? chatPending.pending.map(function (p) { var r = chatPending.results[p.id];
       return '<div class="deep chg"><span class="eyebrow muted">Suggested change</span><p>' + changeText(p) + '</p>' + (r ? '<p class="muted small">' + esc(r.shown) + '</p>'
         : '<div class="acts"><button type="button" class="tp-btn tp-sm" data-chgyes="' + esc(p.id) + '">Approve</button><button type="button" class="tp-btn tp-sm tp-ghost" data-chgno="' + esc(p.id) + '">Skip</button></div>') + '</div>'; }).join('') : '';
-    TG.sheet(TG.sheetHead('Ask Claude') + '<div class="chatlog" id="chatLog" aria-live="polite">' + (chat.length ? chatBubbles() : intro) + pend +
+    TG.sheet(TG.sheetHead('A.I.V.A.', 'The hub assistant') + '<div class="chatlog" id="chatLog" aria-live="polite">' + (chat.length ? chatBubbles() : intro) + pend +
       (chatBusy ? '<div class="cb ai wait"><span class="tp-mk tp-sm"></span><span>Looking that up…</span></div>' : '') +
       (chatErr ? '<div class="tp-err" role="alert">' + esc(chatErr) + ' <button type="button" class="linkbtn" id="chatRetry">Try again</button></div>' : '') + '</div>' +
       '<form id="chatForm"><label class="tp-label" for="chatText" style="position:absolute;left:-9999px">Your question</label><textarea class="tp-input" id="chatText" rows="2" maxlength="2000" placeholder="Ask a question">' + esc(chatDraft) + '</textarea>' +
