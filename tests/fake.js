@@ -43,6 +43,15 @@ window.HUBFAKE = (function () {
       ['P1', 'List every debt', 'plan', 'once', 'owner', 0], ['P2', 'Monthly money review', 'plan', 'monthly', 'owner', null], ['F1', 'Use the new application questions', 'plan', 'once', 'manager', 1], ['F2', 'Show cleaners the hub', 'plan', 'once', 'manager', 2]]
       .map(function (x, i) { return { id: x[0], title: x[1], detail: 'How to do it.', key: x[2], sort: i, active: true, cadence: x[3], owner_role: x[4], phase: x[5] }; }),
     todo_done: [{ todo_id: 'P1', period: '2000-01-01', done: true, done_at: at(-2), done_by: 'a' }],
+    bank_tx: (function () { var out = [], n = 0, add = function (dir, date, desc, amount, grp, cat, paid, type) { out.push({ id: 'b' + (++n), direction: dir, date: date, description: desc, amount: amount, grp: grp, category: cat, type: type || 'Business', paid_to: paid || '', notes: '', sorted_at: null }); };
+      ['07', '08', '09', '10', '11'].forEach(function (m) { var d = '2026-' + m + '-';
+        add('in', d + '03', 'JOBBER TRANSFER', 5000, 'Jobber payouts', 'Jobber payout');
+        add('out', d + '05', 'ACME INSURANCE 4471 PREMIUM', m === '11' ? 120 : 100, 'Insurance', 'Liability', 'Acme Insurance');
+        add('out', d + '10', 'SUDSY SUPPLY CO #' + m, m === '11' ? 500 : 200, 'Supplies', 'Cleaning products', 'Sudsy Supply');
+        add('out', d + '12', 'TRANSFER TO SAVINGS', 1500, 'Owner pay & transfers', 'Owner transfer', 'Owner', 'Owner');
+        add('out', d + '15', 'CASH APP*SAM M 0' + m, 1000, 'Cleaner pay', 'Cash App payments'); add('out', d + '15', 'CASH APP*SAM M 1' + m, 1000, 'Cleaner pay', 'Cash App payments'); });
+      add('out', '2026-10-20', 'MYSTERY VENDOR 123', 62.54, 'Unknown', 'Unknown charge', '', 'Ask the owner'); add('in', '2026-09-08', 'TRANSFER FROM SAVINGS', 300, 'Owner money in', 'Owner transfer in'); return out; })(),
+    bank_rules: [],
     todo_notes: [{ id: 'n1', todo_id: 'F1', body: 'Posted on Indeed.', by: 'c', at: at(-1) }],
   };
   var myId = function () { return role === 'owner' ? 'a' : role === 'bookkeeper' ? 'b' : role === 'manager' ? 'c' : null; };
@@ -59,8 +68,9 @@ window.HUBFAKE = (function () {
   Q.prototype.gte = function (c, x) { return this.f(function (r) { return r[c] != null && cmp(r[c], x) >= 0; }); };
   Q.prototype.lt = function (c, x) { return this.f(function (r) { return r[c] != null && cmp(r[c], x) < 0; }); };
   Q.prototype.not = function (c, op, x) { return this.f(function (r) { return r[c] !== x; }); };
-  Q.prototype.order = function (c, o) { var s = o && o.ascending === false ? -1 : 1; this.rows.sort(function (a, b) { return s * cmp(a[c], b[c]); }); return this; };
+  Q.prototype.order = function (c, o) { if (this.ordered) return this; this.ordered = true; var s = o && o.ascending === false ? -1 : 1; this.rows.sort(function (a, b) { return s * cmp(a[c], b[c]); }); return this; };
   Q.prototype.limit = function (n) { this.rows = this.rows.slice(0, n); return this; };
+  Q.prototype.range = function (a, b) { this.rows = this.rows.slice(a, b + 1); return this; };
   Q.prototype.insert = function (rows) { this.op = { t: 'insert', rows: [].concat(rows) }; return this; };
   Q.prototype.update = function (patch) { this.op = { t: 'update', patch: patch }; return this; };
   Q.prototype.upsert = function (rows, o) { this.op = { t: 'upsert', rows: [].concat(rows), keys: String((o && o.onConflict) || 'id').split(','), ignore: !!(o && o.ignoreDuplicates) }; return this; };
@@ -82,7 +92,7 @@ window.HUBFAKE = (function () {
       }
       return { data: out, error: null };
     }
-    if (op.t === 'update') { this.rows.forEach(function (x) { Object.assign(x, op.patch, tb === 'supplies' ? { updated_at: new Date().toISOString(), updated_by: myId() } : {}); }); return { data: this.rows, error: null }; }
+    if (op.t === 'update') { this.rows.forEach(function (x) { Object.assign(x, op.patch, tb === 'supplies' ? { updated_at: new Date().toISOString(), updated_by: myId() } : tb === 'bank_tx' ? { sorted_at: new Date().toISOString() } : {}); }); return { data: this.rows, error: null }; }
     if (op.t === 'delete') { var gone = this.rows.filter(function (x) { return tb !== 'todo_notes' || x.by === myId(); }); DB[tb] = T.filter(function (x) { return gone.indexOf(x) < 0; }); return { data: gone, error: null }; }
   };
   Q.prototype.then = function (ok, bad) { return Promise.resolve(this.run()).then(ok, bad); };
@@ -90,7 +100,7 @@ window.HUBFAKE = (function () {
   return {
     from: function (t) {
       var rows = !session || !staff() ? [] : (DB[t] || []);
-      if (t === 'jobber_payments' && !money()) rows = [];
+      if ((t === 'bank_tx' || t === 'bank_rules') && !money()) rows = [];
       if (t === 'todos' && !money()) rows = rows.filter(function (x) { return x.owner_role === role; });
       if ((t === 'todo_done' || t === 'todo_notes') && !money()) rows = rows.filter(function (x) { var td = DB.todos.filter(function (y) { return y.id === x.todo_id; })[0]; return td && td.owner_role === role; });
       var q = new Q(rows); q.table = t; return q;
@@ -98,7 +108,7 @@ window.HUBFAKE = (function () {
     rpc: function (name) {
       if (name === 'whoami') return ok(role ? [{ id: myId(), name: role === 'manager' ? 'Riley' : role === 'owner' ? 'Morgan' : 'Casey', role: role }] : []);
       if (name === 'team_names') return ok(role ? [{ id: 'a', name: 'Morgan', role: 'owner' }, { id: 'b', name: 'Casey', role: 'bookkeeper' }, { id: 'c', name: 'Riley', role: 'manager' }] : []);
-      if (name === 'hub_cash_months') { var out = [], d = new Date(); for (var i = 11; i >= 0; i--) { var m = new Date(d.getFullYear(), d.getMonth() - i, 15); out.push({ month: m.getFullYear() + '-' + ('0' + (m.getMonth() + 1)).slice(-2), total: money() ? 9000 + ((i * 1371) % 4200) : 0 }); } return ok(out); }
+      if (name === 'hub_cash_months') { var out = [], d = new Date(); for (var i = 11; i >= 0; i--) { var m = new Date(d.getFullYear(), d.getMonth() - i, 15); out.push({ month: m.getFullYear() + '-' + ('0' + (m.getMonth() + 1)).slice(-2), total: staff() ? 9000 + ((i * 1371) % 4200) : 0 }); } return ok(out); }
       if (name === 'jobber_sync_status') return ok(staff() ? [{ name: 'visits', last_copied: new Date(now - 4 * 60000).toISOString() }, { name: 'invoices', last_copied: new Date(now - 4 * 60000).toISOString() }] : []);
       return ok([]);
     },

@@ -486,6 +486,8 @@ body.compact .hide-compact{display:none}
 .tnempty{margin:4px 0 12px;color:var(--tp-ink2);font-size:14px}
 #tnList{max-height:38vh;overflow:auto;margin-bottom:10px}
 [data-supimport]{display:none!important}
+.banklist{max-height:52vh;overflow:auto;margin:10px -4px 0}
+.banklist .tick{width:22px;height:22px;flex:none}
 /* ---- sign-in screen ---- */
 #gate{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:20px;padding-bottom:max(20px,env(safe-area-inset-bottom));overflow:auto}
 #gate[hidden]{display:none}
@@ -533,11 +535,11 @@ body.gated #app,body.gated>.nav{display:none}
 <div id="gate" hidden></div>
 
 <script src="vendor/supabase.js"></script>
-<script src="hub.js?v=2026.11.28.5"></script>
+<script src="hub.js?v=2026.11.28.6"></script>
 <script>
 (function () {
   'use strict';
-  var PAGE_VERSION = '2026.11.28.5';
+  var PAGE_VERSION = '2026.11.28.6';
   var D = null;
 
   /* ---------- small helpers ---------- */
@@ -1279,7 +1281,7 @@ body.gated #app,body.gated>.nav{display:none}
       (c.hidden ? '' : stat('Cash in, ' + m0, money(c.thisMonth), money(c.lastMonth) + ' in ' + esc(m1))) +
       stat('Not billed yet', money(u.drafts.t + u.jobs.t), plural(u.drafts.n, 'draft') + ', ' + plural(u.jobs.n, 'job')) +
       '</div>';
-    var html = hero + stats + TG.seg('money', (c.hidden ? [] : [['history', c.bank ? 'Bank' : 'History']]).concat([['todo', 'To do'], ['owed', 'Who owes']]), v);
+    var html = hero + stats + TG.seg('money', (c.hidden ? [] : [['history', c.bank ? 'Bank' : 'History']]).concat([['todo', 'To do'], ['owed', 'Who owes']]).concat(me.owner || me.bookkeeper ? [['spending', 'Spending', SPEND ? SPEND.toSortCount : 0]] : []), v);
 
     if (v === 'todo') {
       var todos = [];
@@ -1294,12 +1296,93 @@ body.gated #app,body.gated>.nav{display:none}
       html += sect('To do', '', count ? plural(count, 'item') : '') + '<div class="glass">' + links + (todos.length ? todos.map(fold).join('') : (links ? '' : empty('Nothing needs attention right now.'))) + '</div>';
     } else if (v === 'owed') {
       html += owedView();
+    } else if (v === 'spending' && (me.owner || me.bookkeeper)) {
+      html += spendingView();
     } else if (v === 'expenses') {
       html += expensesView();
     } else {
       html += bankView();
     }
     $('#tab-money').innerHTML = html;
+  }
+
+  /* ---------- Spending: the bank's money in and out, and what stands out. Owner and bookkeeper only. ---------- */
+  var SPEND = null, spendErr = '', spendBusy = false, bankSeen = {};
+  function loadSpend() {
+    if (spendBusy) return; spendBusy = true; spendErr = '';
+    call('getSpend').then(function (j) { SPEND = JSON.parse(j); }).catch(function (e) { spendErr = (e && e.message) || 'Spending didn\'t load.'; }).then(function () { spendBusy = false; renderMoney(); });
+  }
+  function bankAttr(f) { return 'data-bankrows="' + esc(JSON.stringify(f)) + '"'; }
+  function txRow(x, pick) {
+    bankSeen[x.id] = x;
+    return '<div class="rowwrap">' + row({ tile: pick ? '<input type="checkbox" class="tick" data-pick="' + esc(x.id) + '" aria-label="Pick this payment">' : tile(initial(x.paidTo || x.desc), 'tp-plain'), title: esc(x.paidTo || x.desc),
+      sub: dots([fmtDate(x.date), esc(x.category), x.paidTo ? esc(x.desc).slice(0, 60) : '']), sub2: x.notes ? esc(x.notes) : '', right: amt(x.amount), attrs: 'data-banktx="' + esc(x.id) + '"' }) + '</div>';
+  }
+  function spendingView() {
+    if (!SPEND) { if (!spendErr) loadSpend(); return '<div class="glass">' + (spendErr ? empty(spendErr, '<div><button type="button" class="tp-btn" data-spendretry>Try again</button></div>') : TP.loading('Adding up the bank…')) + '</div>'; }
+    var s = SPEND; if (s.empty) return '<div class="glass">' + empty('No bank data yet.') + '</div>';
+    var y = s.ytd, T = { good: ['check', 'tp-green'], warn: ['warn', 'tp-amber'], bad: ['warn', 'tp-red'], info: ['dollar', 'tp-plain'] };
+    var html = sect('What stands out', '', 'Bank data through ' + esc(fmtDate(s.through))) + '<div class="glass">' +
+      s.insights.map(function (i) { var t = T[i.tone] || T.info; return row({ tile: tile(t[0], t[1]), title: esc(i.title), below: esc(i.text), attrs: i.category ? bankAttr({ dir: 'out', grp: i.grp, category: i.category, month: s.month }) : '' }); }).join('') + '</div>';
+    html += '<div class="tp-stats" style="margin-top:14px">' + stat('Earned, ' + esc(y.year), money(y.earned), 'Jobber payouts and deposits') + stat('Business costs', money(y.costs), y.cleanerPct != null ? 'Cleaner pay is ' + y.cleanerPct + '% of earned' : '') +
+      stat('Left over', money(y.left), 'Earned minus business costs') + stat('Owner took', money(y.ownerTake), 'Transfers out minus money put in') + '</div>';
+    if (s.toSortCount || s.noName.n) html += sect('To sort', '', String(s.toSortCount + s.noName.n)) + '<div class="glass">' + s.toSort.map(function (x) { return txRow(x); }).join('') +
+      (s.noName.n ? row({ tile: tile('people', 'tp-plain'), title: plural(s.noName.n, 'cleaner payment') + ' with no name', sub: 'Name them for the January 1099s', right: amt(s.noName.t), attrs: bankAttr({ noName: 1 }) }) : '') + '</div>';
+    html += sect('Month by month') + '<div class="glass">' + list(s.months.slice().reverse(), function (m) {
+      return row({ title: esc(monthName(m.m, true)) + (m.partial ? ' so far' : ''), sub: dots(['Earned ' + money(m.earned), 'costs ' + money(m.costs)]), sub2: dots(['Owner took ' + money(m.ownerTake), m.cleanerPct != null ? 'cleaner pay ' + m.cleanerPct + '%' : '']),
+        right: '<span class="rt"><span class="amt num' + (m.left < 0 ? ' badtxt' : '') + '">' + money(m.left) + '</span><span class="small muted">left over</span></span>', attrs: bankAttr({ dir: 'out', month: m.m }) }); }, { max: 4 }) + '</div>';
+    html += sect('Where the money went', '', esc(y.year)) + '<div class="glass">' + s.groups.map(function (g) {
+      return fold({ tile: tile(initial(g.name), g.cost ? '' : 'tp-plain'), title: g.name, sub: plural(g.n, 'payment') + ' · ' + money(g.cur) + ' this month' + (g.cost ? '' : ' · not a business cost'), amt: g.total,
+        body: g.cats.map(function (c) { return row({ title: esc(c.name), sub: plural(c.n, 'payment'), right: amt(c.total), attrs: bankAttr({ dir: 'out', grp: g.name, category: c.name }) }); }).join('') }); }).join('') + '</div>';
+    if (s.recurring.length) html += sect('Regular bills', '', String(s.recurring.length)) + '<div class="glass">' + list(s.recurring, function (r) {
+      return row({ tile: tile(initial(r.name), 'tp-plain'), title: esc(r.name), sub: dots(['around the ' + r.day + 'th', esc(r.category)]),
+        sub2: r.up ? '<em class="badtxt" style="font-style:normal">up ' + money(r.up, true) + ' on the latest charge</em>' : r.paid ? 'Paid this month' : r.late ? 'Not seen yet this month' : 'Still to come this month', right: amt(r.usual) }); }, { max: 8 }) +
+      '<div class="note" style="border-top:1px solid var(--tp-line)">A regular bill is the same payee in at least three of the last four months. The amount is the usual one.</div></div>';
+    return html + '<div class="note free">Only the owner and the bookkeeper can open Spending. Tap any line to see the bank entries behind it, and tap an entry to sort it.</div>';
+  }
+  /* The bank lines behind a number. With f.noName: tick payments and put one name on them. */
+  function openBankRows(f) {
+    var title = f.noName ? 'Cleaner payments with no name' : f.category || f.grp || (f.month ? monthName(f.month, true) + ': money out' : 'Bank lines');
+    TG.sheet(TG.sheetHead(esc(title)) + TP.loading('Loading…'));
+    call('getBankRows', [f]).then(function (j) {
+      var d = JSON.parse(j), o = (SPEND && SPEND.options) || { payees: [] };
+      TG.sheet(TG.sheetHead(esc(title), plural(d.n, 'bank line') + ' · ' + money(d.t, true) + (d.n > d.rows.length ? ' · showing the newest ' + d.rows.length : '')) +
+        (f.noName ? '<label class="tp-label" for="bnName">Name for the ticked payments</label><input class="tp-input" id="bnName" list="bnPayees" maxlength="80" placeholder="Cleaner\'s name"><datalist id="bnPayees">' + o.payees.map(function (p) { return '<option value="' + esc(p) + '">'; }).join('') + '</datalist>' +
+          '<div class="tp-err" id="bnErr" role="alert" hidden></div><div class="acts"><button type="button" class="tp-btn" id="bnSave">Name the ticked payments</button></div>' : '') +
+        '<div class="banklist">' + (d.rows.length ? list(d.rows, function (x) { return txRow(x, !!f.noName); }, { max: 30 }) : empty('Nothing here.')) + '</div><div class="acts"><button type="button" class="tp-btn tp-ghost" data-close>Done</button></div>');
+      if (f.noName) $('#bnSave').addEventListener('click', function () {
+        var ids = $$('#sheet [data-pick]').filter(function (c) { return c.checked; }).map(function (c) { return c.dataset.pick; }), b = this, keep = b.textContent;
+        b.disabled = true; b.innerHTML = '<span class="tp-mk tp-sm tp-white"></span>';
+        call('nameBankTx', [ids, $('#bnName').value]).then(function (j2) { SPEND = JSON.parse(j2); renderMoney(); TG.toast(plural(ids.length, 'payment') + ' named'); if (SPEND.noName.n) openBankRows(f); else TG.closeSheet(); })
+          .catch(function (e) { b.disabled = false; b.textContent = keep; $('#bnErr').hidden = false; $('#bnErr').textContent = (e && e.message) || 'That didn\'t save.'; });
+      });
+    }).catch(function (e) { TG.sheet(TG.sheetHead(esc(title)) + empty((e && e.message) || 'That didn\'t load.') + '<div class="acts"><button type="button" class="tp-btn tp-ghost" data-close>Close</button></div>'); });
+  }
+  /* Sort one bank line: group, category, who it was paid to. Optionally do the same for every line like it. */
+  function openBankTx(id) {
+    var x = bankSeen[id], o = SPEND && SPEND.options; if (!x || !o) return;
+    var groups = (x.dir === 'in' ? o.groupsIn : o.groupsOut).slice(); if (groups.indexOf(x.grp) < 0) groups.push(x.grp);
+    var types = o.types.slice(); if (x.type && types.indexOf(x.type) < 0) types.push(x.type);
+    var guess = x.desc.replace(/\s+/g, ' ').trim().split(' ').filter(function (w) { return !/^[\d#*\/.\-]+$/.test(w); }).slice(0, 3).join(' ').slice(0, 60);
+    var opt = function (list, cur) { return list.map(function (g) { return '<option' + (g === cur ? ' selected' : '') + '>' + esc(g) + '</option>'; }).join(''); };
+    var catList = function (g) { return (o.cats[g] || []).map(function (c) { return '<option value="' + esc(c) + '">'; }).join(''); };
+    TG.sheet(TG.sheetHead(money(x.amount, true) + (x.dir === 'in' ? ' in' : ' out'), esc(fmtDate(x.date)) + ' · ' + esc(x.desc)) +
+      '<form id="btForm" autocomplete="off" novalidate><div class="fgrid"><div><label class="tp-label" for="btGrp">Group</label><select class="tp-input" id="btGrp">' + opt(groups, x.grp) + '</select></div>' +
+      '<div><label class="tp-label" for="btType">Type</label><select class="tp-input" id="btType"><option value=""></option>' + opt(types, x.type) + '</select></div></div>' +
+      '<label class="tp-label" for="btCat">Category</label><input class="tp-input" id="btCat" list="btCats" maxlength="80" value="' + esc(x.category) + '"><datalist id="btCats">' + catList(x.grp) + '</datalist>' +
+      '<label class="tp-label" for="btPaid">Paid to</label><input class="tp-input" id="btPaid" list="btPayees" maxlength="80" value="' + esc(x.paidTo) + '"><datalist id="btPayees">' + o.payees.map(function (p) { return '<option value="' + esc(p) + '">'; }).join('') + '</datalist>' +
+      '<label class="tp-label" for="btNotes">Note</label><textarea class="tp-input" id="btNotes" rows="2" maxlength="500">' + esc(x.notes) + '</textarea>' +
+      '<label class="tp-row" style="padding:12px 0 4px;cursor:pointer"><input type="checkbox" class="tick" id="btSame"><span class="tp-t"><b>Do the same for every line like this</b><span>Also sorts future bank files. It won\'t change lines someone already sorted by hand.</span></span></label>' +
+      '<div id="btSameBox" hidden><label class="tp-label" for="btContains">Bank text to match</label><input class="tp-input" id="btContains" maxlength="120" value="' + esc(guess) + '"></div>' +
+      '<div class="tp-err" id="btErr" role="alert" hidden></div><div class="acts"><button type="submit" class="tp-btn" id="btSave">Save</button><button type="button" class="tp-btn tp-ghost" data-close>Cancel</button></div></form>');
+    $('#btGrp').addEventListener('change', function () { $('#btCats').innerHTML = catList(this.value); });
+    $('#btSame').addEventListener('change', function () { $('#btSameBox').hidden = !this.checked; });
+    $('#btForm').addEventListener('submit', function (ev) {
+      ev.preventDefault(); var b = $('#btSave'); b.disabled = true; b.innerHTML = '<span class="tp-mk tp-sm tp-white"></span>';
+      call('sortBankTx', [id, { grp: $('#btGrp').value, type: $('#btType').value, category: $('#btCat').value, paidTo: $('#btPaid').value, notes: $('#btNotes').value, same: $('#btSame').checked, contains: $('#btContains').value }])
+        .then(function (j) { SPEND = JSON.parse(j); TG.closeSheet(); renderMoney(); TG.toast('Sorted' + (SPEND.also ? ', plus ' + plural(SPEND.also, 'line') + ' like it' : '')); })
+        .catch(function (e) { b.disabled = false; b.textContent = 'Save'; $('#btErr').hidden = false; $('#btErr').textContent = (e && e.message) || 'That didn\'t save.'; });
+    });
   }
 
   /* ---------- Leads ---------- */
@@ -1587,6 +1670,9 @@ body.gated #app,body.gated>.nav{display:none}
     if (!t.closest) return;
     var tb = t.closest('[data-tab]'); if (tb) { goTab(tb.dataset.tab); return; }
     var tn = t.closest('[data-todonote]'); if (tn) { openTodoNotes(tn.dataset.todonote); return; }
+    var br = t.closest('[data-bankrows]'); if (br) { openBankRows(JSON.parse(br.dataset.bankrows)); return; }
+    var bt = t.closest('[data-banktx]'); if (bt && !t.closest('input')) { openBankTx(bt.dataset.banktx); return; }
+    if (t.closest('[data-spendretry]')) { spendErr = ''; renderMoney(); return; }
     if (t.closest('[data-addexp]')) { openExpense(); return; }
     var en = t.closest('[data-entered]');
     if (en) {
@@ -1654,6 +1740,7 @@ body.gated #app,body.gated>.nav{display:none}
   function refresh() {
     var b = $('#refreshBtn'); if (b.classList.contains('spin')) return;
     b.classList.add('spin'); $('#updated').innerHTML = '<span class="syncdot busy"></span><span>Getting the latest…</span>';
+    SPEND = null;
     load('refreshNow').then(function (d) { if (!d.note) TG.toast('Up to date'); })
       .catch(function (err) { $('#updated').innerHTML = '<span class="syncdot bad"></span><span>Refresh didn\'t finish: ' + esc((err && err.message) || 'unknown error') + '</span>'; })
       .then(function () { b.classList.remove('spin'); });

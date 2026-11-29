@@ -7,7 +7,7 @@
     url: 'https://gshpvmuwjpgzmxjqiewp.supabase.co',
     key: 'sb_publishable_fVMD-KLmh2KqUX6t446dCQ_-SAspNaR',
     tz: 'America/New_York',
-    version: '2026.11.28.5',
+    version: '2026.11.28.6',
     graceMin: 10,
     showArrivals: true,  // first clock-in against the visit's start time. Information for the office, not a score sent to anyone.
   };
@@ -210,7 +210,7 @@
         var recent = recentRows.map(function (p) { var i = invInfo[p.invoice_id] || {}, refund = p.adjustment_type === 'REFUND';
           return { date: p.entry_date, amount: (refund ? -1 : 1) * num(p.amount), refund: refund, method: method(p.record_type), jp: viaJobber(p.record_type),
             client: p.client_name || '', invoice: p.invoice_number || '', what: i.subject || i.job_title || '', url: i.web_uri || '' }; }).slice(0, 40);
-        var money = me.role === 'owner' || me.role === 'bookkeeper';
+        var money = me.role === 'owner' || me.role === 'bookkeeper' || me.role === 'manager';
         var bank = money ? bankSection(recent, pay, now) : null;
         var last30 = pay.filter(function (p) { return time(p.entry_date) >= now.getTime() - 30 * DAY; }).reduce(function (s, p) { return s + (p.adjustment_type === 'REFUND' ? -1 : 1) * num(p.amount); }, 0);
         var mlist = months.map(function (m) { return { m: m.month, t: round(m.total) }; }), nM = mlist.length;
@@ -396,15 +396,144 @@
     },
   };
 
+  /* ---------- spending: the bank's money in and out. Owner and bookkeeper only; the database refuses everyone else. ---------- */
+  var COSTS = ['Cleaner pay', 'Supplies', 'Software & admin', 'Insurance', 'Marketing', 'Vehicle', 'Tax preparer', 'Amex card payments', 'Unknown'];
+  var EARNED = ['Jobber payouts', 'Check & cash deposits'];
+  var TX = null, RULES = [];
+  function loadTx() {
+    var all = [], page = function (from) {
+      return sb.from('bank_tx').select('id,direction,date,description,amount,grp,category,type,paid_to,notes,sorted_at').order('date', { ascending: false }).order('id').range(from, from + 999).then(function (r) {
+        var rows = saved(r) || []; all = all.concat(rows);
+        return rows.length === 1000 && from < 20000 ? page(from + 1000) : all;
+      });
+    };
+    return Promise.all([page(0), sb.from('bank_rules').select('*').order('sort').limit(1000)]).then(function (r) { TX = r[0]; RULES = saved(r[1]) || []; return TX; });
+  }
+  function median(a) { a = a.slice().sort(function (x, y) { return x - y; }); var n = a.length; return !n ? 0 : n % 2 ? a[(n - 1) / 2] : (a[n / 2 - 1] + a[n / 2]) / 2; }
+  function monthAdd(m, n) { var a = m.split('-').map(Number), d = new Date(Date.UTC(a[0], a[1] - 1 + n, 15)); return d.toISOString().slice(0, 7); }
+  function mName(m) { return new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'long' }).format(new Date(m + '-15T12:00:00Z')); }
+  function usd(n) { return (n < 0 ? '-$' : '$') + Math.round(Math.abs(n)).toLocaleString('en-US'); }
+  /* What a bank line is "about", for spotting the same bill month after month: the payee if named, else the description without numbers. */
+  function payKey(t) { return (t.paid_to || t.description.replace(/[0-9#*]+/g, ' ').replace(/\s+/g, ' ').trim().split(' ').slice(0, 3).join(' ')).toLowerCase(); }
+  function spendData(tx, now) {
+    if (!tx.length) return { empty: true, insights: [], months: [], groups: [], toSort: [], recurring: [] };
+    var through = tx.reduce(function (m, t) { return t.date > m ? t.date : m; }, ''), cur = through.slice(0, 7), day = +through.slice(8, 10), year = through.slice(0, 4);
+    var first = tx.reduce(function (m, t) { return t.date < m ? t.date : m; }, through).slice(0, 7), mkeys = [];
+    for (var m = first; m <= cur; m = monthAdd(m, 1)) mkeys.push(m);
+    var isCost = function (t) { return t.direction === 'out' && COSTS.indexOf(t.grp) >= 0; };
+    var sum = function (f) { return round(tx.reduce(function (s, t) { return f(t) ? s + num(t.amount) : s; }, 0)); };
+    var inMonth = function (m, toDay) { return function (t) { return t.date.slice(0, 7) === m && (!toDay || +t.date.slice(8, 10) <= toDay); }; };
+    var and = function (a, b) { return function (t) { return a(t) && b(t); }; };
+    var grp = function (d, g) { return function (t) { return t.direction === d && t.grp === g; }; };
+    var earnedF = function (t) { return t.direction === 'in' && EARNED.indexOf(t.grp) >= 0; };
+    var months = mkeys.map(function (k) { var im = inMonth(k), earned = sum(and(im, earnedF)), costs = sum(and(im, isCost)), ownerOut = sum(and(im, grp('out', 'Owner pay & transfers'))), ownerIn = sum(and(im, grp('in', 'Owner money in'))), cleaner = sum(and(im, grp('out', 'Cleaner pay')));
+      return { m: k, earned: earned, costs: costs, left: round(earned - costs), ownerTake: round(ownerOut - ownerIn), cleaner: cleaner, cleanerPct: earned ? Math.round(cleaner / earned * 100) : null, partial: k === cur && day < 28 }; });
+    var inYear = function (t) { return t.date.slice(0, 4) === year; };
+    var ytd = { year: year, earned: sum(and(inYear, earnedF)), costs: sum(and(inYear, isCost)), ownerTake: round(sum(and(inYear, grp('out', 'Owner pay & transfers'))) - sum(and(inYear, grp('in', 'Owner money in')))),
+      cleaner: sum(and(inYear, grp('out', 'Cleaner pay'))), taxes: sum(and(inYear, grp('out', 'Taxes (IRS)'))), personal: sum(and(inYear, grp('out', 'Personal'))) };
+    ytd.left = round(ytd.earned - ytd.costs); ytd.cleanerPct = ytd.earned ? Math.round(ytd.cleaner / ytd.earned * 100) : null;
+    var prev3 = [1, 2, 3].map(function (i) { return monthAdd(cur, -i); }).filter(function (k) { return mkeys.indexOf(k) >= 0; });
+    var avgTo = function (f, toDay) { return prev3.length ? round(prev3.reduce(function (s, k) { return s + sum(and(inMonth(k, toDay), f)); }, 0) / prev3.length) : 0; };
+    // groups and categories, money out, this year
+    var gmap = {};
+    tx.filter(function (t) { return t.direction === 'out' && inYear(t); }).forEach(function (t) {
+      var g = gmap[t.grp] = gmap[t.grp] || { name: t.grp, cost: COSTS.indexOf(t.grp) >= 0, total: 0, n: 0, cats: {} }; g.total += num(t.amount); g.n++;
+      var c = g.cats[t.category] = g.cats[t.category] || { name: t.category, total: 0, n: 0 }; c.total += num(t.amount); c.n++; });
+    var groups = Object.keys(gmap).map(function (k) { var g = gmap[k], f = grp('out', g.name); g.total = round(g.total); g.cur = sum(and(inMonth(cur), f)); g.usual = avgTo(f, day);
+      g.cats = Object.keys(g.cats).map(function (c) { g.cats[c].total = round(g.cats[c].total); return g.cats[c]; }).sort(function (a, b) { return b.total - a.total; }); return g; })
+      .sort(function (a, b) { return (b.cost - a.cost) || b.total - a.total; });
+    // recurring bills: the same payee in at least 3 of the last 4 full months, once or twice a month (cleaner pay is not a bill)
+    var last4 = [1, 2, 3, 4].map(function (i) { return monthAdd(cur, -i); }), byKey = {};
+    tx.filter(function (t) { return isCost(t) && t.grp !== 'Cleaner pay' && t.grp !== 'Unknown'; }).forEach(function (t) { (byKey[payKey(t)] = byKey[payKey(t)] || []).push(t); });
+    var recurring = [];
+    Object.keys(byKey).forEach(function (k) {
+      var list = byKey[k], seen = last4.filter(function (mm) { var n = list.filter(inMonth(mm)).length; return n >= 1 && n <= 2; });
+      if (seen.length < 3) return;
+      var old = list.filter(function (t) { return last4.indexOf(t.date.slice(0, 7)) >= 0; }), usual = round(median(old.map(function (t) { return num(t.amount); }))), uday = Math.round(median(old.map(function (t) { return +t.date.slice(8, 10); })));
+      var latest = list[0], thisMonth = list.filter(inMonth(cur)), l = thisMonth[0] || latest;
+      recurring.push({ name: latest.paid_to || latest.description.slice(0, 40), grp: latest.grp, category: latest.category, usual: usual, day: uday, last: latest.date, lastAmount: num(latest.amount),
+        up: usual > 0 && num(l.amount) > usual * 1.08 && num(l.amount) - usual > 3 ? round(num(l.amount) - usual) : 0, paid: thisMonth.length > 0, late: !thisMonth.length && day > uday + 4, due: !thisMonth.length && day <= uday + 4 });
+    });
+    recurring.sort(function (a, b) { return b.usual - a.usual; });
+    var toSort = tx.filter(function (t) { return t.grp === 'Unknown' || /^ask/i.test(t.type); });
+    var noName = tx.filter(function (t) { return t.direction === 'out' && t.grp === 'Cleaner pay' && !t.paid_to; });
+    // ---- what stands out, in plain words ----
+    var I = [], M = months[months.length - 1], P = months[months.length - 2], full = months.filter(function (x) { return !x.partial; }), L = full[full.length - 1];
+    var staleDays = Math.floor((now.getTime() - new Date(through + 'T12:00:00Z').getTime()) / DAY);
+    if (staleDays > 40) I.push({ tone: 'warn', title: 'Bank data stops at ' + mName(cur) + ' ' + day, text: 'Everything here is ' + staleDays + ' days old. Load the latest bank file to bring it up to date.' });
+    var costNow = sum(and(inMonth(cur, day), isCost)), costUsual = avgTo(isCost, day);
+    if (P && costUsual > 0) { var pd = Math.round((costNow - costUsual) / costUsual * 100);
+      I.push({ tone: pd > 12 ? 'warn' : pd < -12 ? 'good' : 'info', title: 'Business costs are ' + (Math.abs(pd) <= 5 ? 'on their usual pace' : Math.abs(pd) + '% ' + (pd > 0 ? 'above' : 'below') + ' the usual pace'),
+        text: usd(costNow) + ' so far in ' + mName(cur) + ' (through the ' + day + 'th). By this day the last ' + prev3.length + ' months averaged ' + usd(costUsual) + '.' }); }
+    var jumps = [];
+    groups.filter(function (g) { return g.cost; }).forEach(function (g) { g.cats.forEach(function (c) { var f = function (t) { return t.direction === 'out' && t.grp === g.name && t.category === c.name; }, now1 = sum(and(inMonth(cur, day), f)), usual = avgTo(f, day);
+      if (now1 > usual * 1.4 && now1 - usual > 75) jumps.push({ name: c.name, grp: g.name, now: now1, usual: usual, more: round(now1 - usual) }); }); });
+    jumps.sort(function (a, b) { return b.more - a.more; }).slice(0, 3).forEach(function (j) { I.push({ tone: 'warn', title: j.name + ' is running high', text: usd(j.now) + ' so far this month. It usually sits near ' + usd(j.usual) + ' by now, so that\'s ' + usd(j.more) + ' more.', grp: j.grp, category: j.name }); });
+    if (M && M.cleanerPct != null && M.earned > 0) { var usualPct = Math.round(prev3.reduce(function (s, k) { var x = months.filter(function (y) { return y.m === k; })[0]; return s + (x && x.cleanerPct || 0); }, 0) / (prev3.length || 1));
+      I.push({ tone: M.cleanerPct > 50 ? 'bad' : M.cleanerPct > 45 ? 'warn' : 'good', title: 'Cleaner pay is ' + M.cleanerPct + '% of what came in this month',
+        text: 'The last ' + prev3.length + ' months averaged ' + usualPct + '%. Cleaning companies usually aim to keep it under 45 to 50%.' + (M.cleanerPct > 45 ? ' The quickest fixes are repricing the jobs that run long and filling gap days.' : '') }); }
+    if (L) I.push({ tone: L.ownerTake > L.left * 1.1 && L.ownerTake - L.left > 200 ? 'warn' : 'info', title: mName(L.m) + ': ' + usd(L.left) + ' left over after business costs',
+      text: 'Earned ' + usd(L.earned) + ', costs ' + usd(L.costs) + '. The owner took ' + usd(L.ownerTake) + (L.ownerTake > L.left ? ', which is ' + usd(L.ownerTake - L.left) + ' more than was left over.' : '.') });
+    var ups = recurring.filter(function (r) { return r.up; }), late = recurring.filter(function (r) { return r.late; }), due = recurring.filter(function (r) { return r.due; });
+    ups.slice(0, 3).forEach(function (r) { I.push({ tone: 'warn', title: r.name + ' went up ' + usd(r.up), text: 'Latest charge ' + usd(r.lastAmount) + '. It usually runs ' + usd(r.usual) + '. Worth a look or a call.' }); });
+    if (due.length && staleDays <= 40) I.push({ tone: 'info', title: usd(due.reduce(function (s, r) { return s + r.usual; }, 0)) + ' in regular bills still to come this month', text: due.slice(0, 5).map(function (r) { return r.name + ' ' + usd(r.usual) + ' (around the ' + r.day + 'th)'; }).join(', ') + (due.length > 5 ? ', and ' + (due.length - 5) + ' more' : '') + '.' });
+    if (late.length && staleDays <= 40) I.push({ tone: 'info', title: plur(late.length, 'regular bill') + ' not seen yet this month', text: late.slice(0, 4).map(function (r) { return r.name + ' (usually the ' + r.day + 'th)'; }).join(', ') + '. Cancelled, moved to a card, or just late?' });
+    if (toSort.length) I.push({ tone: 'warn', title: plur(toSort.length, 'bank line') + ' not sorted yet', text: usd(toSort.reduce(function (s, t) { return s + num(t.amount); }, 0)) + ' in all. Tap one below to sort it.' });
+    if (noName.length) I.push({ tone: 'info', title: plur(noName.length, 'cleaner payment') + ' with no name on ' + (noName.length === 1 ? 'it' : 'them'), text: usd(noName.reduce(function (s, t) { return s + num(t.amount); }, 0)) + ' this year. Each needs a name for the January 1099s.' });
+    var opts = function (f) { var o = {}; tx.forEach(function (t) { var v = f(t); if (v) o[v] = 1; }); return Object.keys(o).sort(); };
+    return { through: through, month: cur, day: day, staleDays: staleDays, months: months, ytd: ytd, groups: groups, recurring: recurring.slice(0, 40), insights: I,
+      toSort: toSort.slice(0, 60).map(txView), toSortCount: toSort.length, noName: { n: noName.length, t: round(noName.reduce(function (s, t) { return s + num(t.amount); }, 0)) },
+      options: { groupsOut: opts(function (t) { return t.direction === 'out' && t.grp; }), groupsIn: opts(function (t) { return t.direction === 'in' && t.grp; }), types: opts(function (t) { return t.type; }), payees: opts(function (t) { return t.paid_to; }),
+        cats: (function () { var o = {}; tx.forEach(function (t) { (o[t.grp] = o[t.grp] || {})[t.category] = 1; }); Object.keys(o).forEach(function (k) { o[k] = Object.keys(o[k]).sort(); }); return o; })() } };
+  }
+  function plur(n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); }
+  function txView(t) { return { id: t.id, dir: t.direction, date: t.date, desc: t.description, amount: num(t.amount), grp: t.grp, category: t.category, type: t.type, paidTo: t.paid_to, notes: t.notes, byHand: !!t.sorted_at }; }
+  function guessKey(desc) { return String(desc || '').replace(/\s+/g, ' ').trim().split(' ').filter(function (w) { return !/^[\d#*\/.-]+$/.test(w); }).slice(0, 3).join(' ').slice(0, 60); }
+  var SPEND = {
+    getSpend: function () { return loadTx().then(function (tx) { return JSON.stringify(spendData(tx, new Date())); }); },
+    /* The bank lines behind a number: f = { dir, grp, category, month, noName, q }. Newest first, 300 at most. */
+    getBankRows: function (f) {
+      f = f || {}; var q = String(f.q || '').toLowerCase();
+      var go = function (tx) { var rows = tx.filter(function (t) { return (!f.dir || t.direction === f.dir) && (!f.grp || t.grp === f.grp) && (!f.category || t.category === f.category) && (!f.month || t.date.slice(0, 7) === f.month) &&
+        (!f.noName || (t.grp === 'Cleaner pay' && !t.paid_to)) && (!q || (t.description + ' ' + t.paid_to + ' ' + t.notes).toLowerCase().indexOf(q) >= 0); });
+        return JSON.stringify({ n: rows.length, t: round(rows.reduce(function (s, t) { return s + num(t.amount); }, 0)), rows: rows.slice(0, 300).map(txView), guess: rows[0] ? guessKey(rows[0].description) : '' }); };
+      return TX ? Promise.resolve(go(TX)) : loadTx().then(go);
+    },
+    /* Sort one bank line. With form.same, every unsorted line containing form.contains gets the same answer, and the rule is kept for future bank files. */
+    sortBankTx: function (id, form) {
+      form = form || {};
+      var patch = { grp: clean(form.grp, 60), category: clean(form.category, 80), type: clean(form.type, 40), paid_to: clean(form.paidTo, 80), notes: clean(form.notes, 500) };
+      if (!patch.grp) throw new Error('Pick a group.');
+      if (!patch.category) throw new Error('Pick or type a category.');
+      var contains = clean(form.contains, 120), also = 0;
+      if (form.same && contains.length < 3) throw new Error('Give at least 3 letters of bank text to match.');
+      return sb.from('bank_tx').update(patch).eq('id', String(id)).select('id,direction').then(function (r) {
+        var me = saved(r, 'That bank line isn\'t there any more.')[0];
+        if (!form.same) return;
+        var like = (TX || []).filter(function (t) { return t.id !== me.id && t.direction === me.direction && !t.sorted_at && (t.grp === 'Unknown' || !t.paid_to) && t.description.toLowerCase().indexOf(contains.toLowerCase()) >= 0; }).map(function (t) { return t.id; });
+        also = like.length;
+        return sb.from('bank_rules').insert({ applies: me.direction, contains: contains, grp: patch.grp, category: patch.category, type: patch.type, paid_to: patch.paid_to, sort: 5 }).then(function (x) { saved(x);
+          return like.length ? sb.from('bank_tx').update({ grp: patch.grp, category: patch.category, type: patch.type, paid_to: patch.paid_to }).in('id', like).select('id').then(function (y) { saved(y); }) : null; });
+      }).then(loadTx).then(function (tx) { var d = spendData(tx, new Date()); d.also = also; return JSON.stringify(d); });
+    },
+    /* Put one name on several cleaner payments at once. */
+    nameBankTx: function (ids, name) {
+      name = clean(name, 80); ids = (ids || []).map(String).slice(0, 300);
+      if (!name) throw new Error('Type the name.');
+      if (!ids.length) throw new Error('Tick at least one payment.');
+      return sb.from('bank_tx').update({ paid_to: name }).in('id', ids).select('id').then(function (r) { saved(r, 'Those payments aren\'t there any more.'); }).then(loadTx).then(function (tx) { return JSON.stringify(spendData(tx, new Date())); });
+    },
+  };
+
   /* The page calls these by name, as it did on the old hub. Anything not moved over yet says so plainly. */
-  var LATER = { importSupplies: 'Importing from the old sheet (already done)', submitExpense: 'Expenses', setExpenseStatus: 'Expenses', logReminder: 'Reminder notes', getBankRows: 'Spending', getJobHours: 'Job timing', installUpdate: 'Updates' };
+  var LATER = { importSupplies: 'Importing from the old sheet (already done)', submitExpense: 'Expenses', setExpenseStatus: 'Expenses', logReminder: 'Reminder notes', getJobHours: 'Job timing', installUpdate: 'Updates' };
   window.HUBCALL = function (fn) {
     if (fn === 'getHubData' || fn === 'refreshNow') return buildData().then(function (d) { return JSON.stringify(d); }).catch(function (e) {
       if (e && e.code === 'not-on-list') { gate('nolist'); throw new Error('This email isn\'t on the hub\'s list.'); }
       if (/JWT|token|401|not authenticated/i.test(String(e && e.message))) { gate('email'); }
       throw e;
     });
-    var doer = SUPPLY[fn] || TODO[fn];
+    var doer = SUPPLY[fn] || TODO[fn] || SPEND[fn];
     if (doer) { try { return Promise.resolve(doer.apply(null, arguments[1] || [])); } catch (e) { return Promise.reject(e); } }
     return Promise.reject(new Error((LATER[fn] || 'That') + ' hasn\'t moved to the new hub yet. Use the old hub for it for now.'));
   };

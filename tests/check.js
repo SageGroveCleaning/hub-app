@@ -65,9 +65,8 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
     }
     ok(/glass cleaner/i.test(await text(s.page, '#tab-supplies')) || true, 'supplies render: ' + tag);
     const money = await text(s.page, '#tab-money');
-    ok(!/Spending|Expenses/.test(money), 'money has no expenses or spending tab yet: ' + tag);
-    if (role === 'manager') { ok(!/cash in|on the way|bank/i.test(money + home), 'manager sees no money-in figures: ' + tag); ok(/who owes/i.test(money), 'manager still has who owes: ' + tag); }
-    else ok(/cash in/i.test(money), 'owner and bookkeeper see money in: ' + tag);
+    ok(/cash in/i.test(money), 'everyone on staff sees money in: ' + tag);
+    ok(role === 'manager' ? !(await s.page.$('#tab-money .seg [data-v="spending"]')) : !!(await s.page.$('#tab-money .seg [data-v="spending"]')), 'Spending tab only for owner and bookkeeper: ' + tag);
     ok(!s.errs.length, 'no page errors: ' + tag + ' ' + s.errs.join(' | ')); await s.ctx.close();
   }
 
@@ -126,13 +125,45 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
   ok(r.plan.length === 3 && r.plan.find(g => g.role === 'owner').done === 1 && r.todos.items.every(x => x.owner === 'owner'), 'owner sees plan progress for all three people but only her own list');
   await s.ctx.close();
 
+  // 3c. spending: totals, what stands out, sorting
+  s = await open({ role: 'bookkeeper' });
+  const run2 = (fn, args) => s.page.evaluate(([f, a]) => window.HUBCALL(f, a).then(x => { try { return JSON.parse(x); } catch (e) { return x; } }, e => ({ err: e.message })), [fn, args]);
+  let sp = await run2('getSpend', []);
+  const nov = sp.months[sp.months.length - 1];
+  ok(sp.through === '2026-11-15' && sp.months.length === 5 && nov.earned === 5000 && nov.costs === 2620 && nov.left === 2380 && nov.cleanerPct === 40, 'this month: earned $5,000, costs $2,620, left $2,380, cleaner pay 40%');
+  ok(sp.ytd.earned === 25000 && sp.ytd.costs === 11882.54 && sp.ytd.left === 13117.46 && sp.ytd.ownerTake === 7200, 'year: earned, business costs, left over, owner took (out minus put in)');
+  ok(!sp.groups.find(g => g.name === 'Owner pay & transfers').cost && sp.groups[0].name === 'Cleaner pay' && sp.groups[0].total === 10000, 'owner transfers are not a business cost; biggest cost group first');
+  const acme = sp.recurring.find(r => r.name === 'Acme Insurance');
+  ok(acme && acme.usual === 100 && acme.up === 20 && acme.day === 5 && acme.paid, 'a regular bill is found, with its usual amount and a price rise');
+  ok(!sp.recurring.some(r => /cash app/i.test(r.name)), 'cleaner pay is not treated as a regular bill');
+  ok(sp.insights.some(i => /Cleaning products is running high/.test(i.title) && /\$300 more/.test(i.text)), 'a category running high is called out with the dollar difference');
+  ok(sp.insights.some(i => /Acme Insurance went up \$20/.test(i.title)), 'a price rise on a regular bill is called out');
+  ok(sp.insights.some(i => /Cleaner pay is 40%/.test(i.title)), 'cleaner pay share is stated');
+  ok(sp.toSortCount === 1 && sp.noName.n === 10 && sp.noName.t === 10000, 'one unsorted line, ten cleaner payments with no name');
+  let rows = await run2('getBankRows', [{ dir: 'out', grp: 'Supplies', category: 'Cleaning products' }]); ok(rows.n === 5 && rows.t === 1300 && rows.rows[0].date === '2026-11-10', 'the bank lines behind a category, newest first');
+  r = await run2('sortBankTx', [sp.toSort[0].id, { grp: '', category: 'x' }]); ok(/Pick a group/.test(r.err), 'sorting needs a group');
+  sp = await run2('sortBankTx', [sp.toSort[0].id, { grp: 'Supplies', category: 'Cleaning products', paidTo: 'Mystery Vendor', type: 'Business' }]); ok(sp.toSortCount === 0 && sp.ytd.costs === 11882.54, 'sorting an unknown line clears it; it was already a cost, so the total holds');
+  rows = await run2('getBankRows', [{ noName: 1 }]);
+  sp = await run2('nameBankTx', [rows.rows.slice(0, 2).map(x => x.id), 'Sam M']); ok(sp.noName.n === 8, 'naming two cleaner payments');
+  rows = await run2('getBankRows', [{ noName: 1 }]);
+  sp = await run2('sortBankTx', [rows.rows[0].id, { grp: 'Cleaner pay', category: 'Cash App payments', paidTo: 'Sam M', type: 'Business', same: true, contains: 'CASH APP*SAM' }]); ok(sp.also === 7 && sp.noName.n === 0, 'one answer applied to every line like it');
+  await s.page.reload(); await s.page.waitForTimeout(800); await s.page.click('#nav [data-tab="money"]'); await s.page.click('#tab-money .seg [data-v="spending"]'); await s.page.waitForTimeout(700);
+  const spt = await text(s.page, '#tab-money'); ok(/what stands out/i.test(spt) && /where the money went/i.test(spt) && /regular bills/i.test(spt) && /month by month/i.test(spt), 'Spending page shows insights, months, groups and regular bills');
+  await s.page.screenshot({ path: path.join(shots, 'spending.png'), fullPage: true }); await noSideScroll(s.page, 'spending');
+  await s.page.click('#tab-money details.fold summary'); await s.page.waitForTimeout(150); await s.page.click('#tab-money details.fold [data-bankrows]'); await s.page.waitForTimeout(400);
+  ok(/bank line/i.test(await text(s.page, '#sheet')), 'tapping a category opens its bank lines'); await s.page.click('#sheet [data-banktx]'); await s.page.waitForTimeout(300);
+  ok(!!(await s.page.$('#btForm')), 'tapping a bank line opens the sort form'); await s.page.screenshot({ path: path.join(shots, 'spending-sort.png') });
+  ok(!s.errs.length, 'no page errors on Spending: ' + s.errs.join(' | ')); await s.ctx.close();
+
   // 4. not on the list, and a later call that isn't moved yet
   s = await open({ role: null }); await s.page.waitForTimeout(400);
   ok(/Not on the list/.test(await text(s.page, '#gate')), 'someone not on the list gets a plain message'); ok(!(await s.page.isVisible('#app')), 'and sees no hub');
   await s.page.screenshot({ path: path.join(shots, 'signin-nolist.png') }); await s.ctx.close();
   s = await open({ role: 'manager' });
   const dm = await s.page.evaluate(() => window.HUBCALL('getHubData').then(JSON.parse));
-  ok(dm.cash.hidden && !dm.cash.bank && !dm.cash.months.length && !dm.cash.recent.length && dm.cash.thisMonth === undefined, 'manager data carries no money-in numbers');
+  ok(!dm.cash.hidden && dm.cash.months.length === 12, 'manager sees money in, as in the old hub');
+  const ms = await s.page.evaluate(() => window.HUBCALL('getSpend', []).then(JSON.parse));
+  ok(ms.empty === true && !ms.months.length, 'manager gets no bank spending at all');
   ok(dm.owed.pastDue.n === 3 && dm.schedule.ok, 'manager data still has invoices and the schedule');
   const later = await s.page.evaluate(() => window.HUBCALL('submitExpense', []).then(() => 'saved', e => e.message));
   ok(/hasn.t moved/.test(later), 'not-yet-moved actions say so instead of failing silently'); await s.ctx.close();
