@@ -223,6 +223,37 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
       await s.page.click('#menuBtn'); await s.page.waitForTimeout(200); ok(!(await s.page.$('#pushBox')) && await s.page.isVisible('#setSignOut'), 'cleaner settings: look and sign out, no office notifications'); }
     ok(!s.errs.length, 'no page errors on the cleaner page: ' + s.errs.join(' | ')); await s.ctx.close(); }
 
+  // office people who clean, who may put offers up, the money plan and the bank link
+  s = await open({ role: 'bookkeeper' });
+  const runP = (fn, args) => s.page.evaluate(([f, a]) => window.HUBCALL(f, a).then(x => { try { return JSON.parse(x); } catch (e) { return x; } }, e => ({ err: e.message })), [fn, args]);
+  let tO = (await runP('setOfficeJobber', ['a', 'Sam Madeup'])).team; const mo = tO.cleaners.find(c => c.name === 'Morgan');
+  ok(mo && mo.office === 'owner' && mo.jobs7 >= 0 && tO.officeTeam.length === 3 && !tO.offers.rows.some(r => r.name === 'Morgan'), 'an office person who also cleans is counted in the week ahead and gets no job offers');
+  await s.page.click('#nav [data-tab="more"]'); await s.page.click('#tab-more .seg [data-v="team"]'); await s.page.waitForTimeout(300);
+  ok(!(await s.page.$('#putOffers')) && /manager or the owner puts offers up/.test(await text(s.page, '#tab-more')) && /Office team who clean/.test(await text(s.page, '#tab-more')), 'the bookkeeper sees offers but can\'t put them up; office team who clean has its own row');
+  let pl = await runP('getPlan', []);
+  ok(pl.review && pl.review.month === '2026-10' && pl.review.earned === 5000 && pl.review.left === 2637.46 && pl.review.cleanerPct === 40 && pl.calendar.length === 13 && pl.calendar[0].end === null, 'plan: last full month reviewed, 13 weeks laid out, no ending balance until one is given');
+  ok(pl.payrollAvg > 0 && pl.calendar.every(c => c.payroll === pl.payrollAvg && c.out >= c.payroll + 300) && pl.debtTotal === 9000 && pl.calendar.some(c => c.parts.booked > 0), 'plan: cleaner pay is the 8-week average, weekly debt payments are in, booked visits count as money in');
+  ok(pl.afford === Math.round((2637.46 + 2700) / 2 * 0.85 * 100) / 100 && pl.took === 1350 && pl.owner.out === 7500 && pl.owner.back === 300, 'plan: what the business can pay is the two-month average left over minus the tax set-aside; owner took shows out and back');
+  ok(/Came in last week/.test(pl.note) && /Cleaner pay: about/.test(pl.note) && /bank balance isn.t in the hub yet/.test(pl.note), 'plan: the weekly note is drafted in plain words');
+  pl = await runP('savePlanNumbers', [{ payRate: '5', taxPct: '15' }]); ok(/between 10 and 80/.test(pl.err), 'a pay rate that makes no sense is refused');
+  pl = await runP('savePlanNumbers', [{ payRate: '60', taxPct: '20', payroll: '', balance: '1,000' }]); ok(pl.start === 1000 && pl.calendar[0].end === Math.round((1000 + pl.calendar[0].in - pl.calendar[0].out) * 100) / 100 && pl.calendar.some(c => c.flag), 'a typed balance gives each week an ending balance and flags the short weeks');
+  ok(pl.over.length >= 1 && pl.over[0].pct > 45 && pl.over[0].overMonth > 0, 'at a high pay rate, jobs whose clocked hours cost over 45% of the price are listed');
+  pl = await runP('saveDebt', [{ lender: 'Card', balance: 'abc' }]); ok(/dollar amount/.test(pl.err), 'a debt needs a real amount');
+  pl = await runP('saveDebt', [{ lender: 'Made-up Card', kind: 'Card', balance: '2,500', payment: '100', every: 'month', dueDay: '15' }]); ok(pl.debts.length === 2 && pl.debtTotal === 11500, 'a debt is added and the total moves');
+  const jhT = await runP('getJobHours', []); ok(jhT.weeks === 8 && jhT.rows.length >= 2 && jhT.rows.every(r => r.sched === 2.5 && r.logged > 0 && r.list.length === r.logged) && jhT.rows.some(r => r.crew === 2 && r.labor === 5), 'job timing: scheduled hours against time on site per job, with crew and labor hours');
+  let gk = await runP('getBankRows', [{ q: 'cash app' }]); ok(gk.guess === 'CASH APP*SAM M', 'the text offered for "sort every line like this" leaves out payment numbers');
+  let bl = await runP('linkBank', ['short']); ok(/whole setup token/.test(bl.err), 'a token that is too short is refused before it is sent');
+  bl = await runP('linkBank', [new Array(60).join('x')]); ok(bl.linked && bl.accounts.length === 2 && !bl.picked.length, 'linking lists the accounts and follows none until one is picked');
+  bl = await runP('pickBankAccounts', [['acc1']]); ok(bl.picked.join() === 'acc1' && bl.balance === 4200.5 && bl.added === 2, 'picking an account starts the feed');
+  pl = await runP('getPlan', []); ok(pl.linked && pl.start === 4200.5, 'with the bank linked, the look-ahead starts from the bank\'s balance');
+  await s.page.click('#nav [data-tab="money"]'); await s.page.click('#tab-money .seg [data-v="plan"]'); await s.page.waitForTimeout(900);
+  const pv = await text(s.page, '#tab-money'); ok(/monthly review/i.test(pv) && /13-week cash look-ahead/i.test(pv) && /debts/i.test(pv) && /jobs that run over/i.test(pv) && /regular clients who stopped/i.test(pv) && /weekly note/i.test(pv), 'Plan page shows every section');
+  await noSideScroll(s.page, 'plan'); await s.page.screenshot({ path: path.join(shots, 'plan.png'), fullPage: true });
+  await s.page.click('#tab-money .seg [data-v="spending"]'); await s.page.waitForTimeout(700); await s.page.click('[data-banklink]'); await s.page.waitForTimeout(400); ok(/Linked\./.test(await text(s.page, '#sheet')) && await s.page.isVisible('#blSync'), 'Bank link sheet shows the link and a Check now button'); await s.page.screenshot({ path: path.join(shots, 'bank-link.png') });
+  ok(!s.errs.length, 'no page errors on Plan and Bank link: ' + s.errs.join(' | ')); await s.ctx.close();
+  s = await open({ role: 'manager' }); ok(!(await s.page.$('#tab-money .seg [data-v="plan"]')), 'the manager has no Plan tab'); const mp = await s.page.evaluate(() => window.HUBCALL('getBankLink', []).then(JSON.parse)); ok(mp.linked === false, 'and can\'t see the bank link');
+  await s.page.click('#nav [data-tab="supplies"]'); await s.page.waitForTimeout(300); const stick = await s.page.$eval('.suptab thead th', e => getComputedStyle(e).position); ok(stick === 'sticky' && await s.page.isVisible('.suptab .prodname'), 'supplies grid: the heading row stays put and product names wrap on a phone'); await s.page.screenshot({ path: path.join(shots, 'supplies-grid.png') }); await s.ctx.close();
+
   // phone notifications and check-for-updates, inside Settings
   s = await open({ role: 'manager' });
   await s.page.click('#menuBtn'); await s.page.waitForTimeout(300);

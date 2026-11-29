@@ -238,7 +238,11 @@ a.rowact{line-height:1}
 .linkbtn{background:none;border:0;padding:0;font:inherit;color:var(--hi);text-decoration:underline;cursor:pointer;min-height:44px}
 .kv.pay span{flex:1 1 auto;min-width:0} .kv.pay b{flex:none;white-space:nowrap;overflow-wrap:normal}
 .tp-stat i.badtxt{font-style:normal;font-weight:600}
-.suptab{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.suptab{overflow:auto;-webkit-overflow-scrolling:touch;max-height:calc(100vh - 230px);max-height:calc(100dvh - 230px);overscroll-behavior:contain}
+.suptab .tp-table thead th{position:sticky;top:0;z-index:2;background:var(--g2);box-shadow:0 1px 0 var(--tp-line)} .suptab .tp-table thead th:first-child{z-index:3}
+.suptab .prodname{display:none;background:none;border:0;padding:6px 2px;margin:0;font:600 13px/1.25 var(--tp-font);color:var(--tp-ink);text-align:left;white-space:normal;overflow-wrap:anywhere;cursor:pointer;min-height:40px;width:100%}
+@media (max-width:699px){ .suptab td.prod .prodname{display:block} .suptab td.prod input.cell[data-cell=item]{display:none} .suptab td.prod{width:118px;min-width:118px;max-width:118px;white-space:normal} .suptab .pc{gap:0} .suptab .cellopen{width:20px}
+  .suptab input.cell{min-width:66px;padding:6px 4px} .suptab .tp-table th{padding:8px 6px;font-size:10px;white-space:normal;line-height:1.2} .suptab td.prod .tp-pill{display:none} .suptab tr.addrow td.prod{max-width:none;width:auto} }
 .suptab .tp-table th{padding:10px 12px} .suptab .tp-table td{padding:2px 4px}
 .suptab .tp-table td.prod{position:sticky;left:0;background:var(--g2);z-index:1;padding-left:6px}
 .suptab .pc{display:flex;align-items:center;gap:4px}
@@ -516,6 +520,7 @@ button.updbar{border:0;font:inherit;text-align:left;cursor:pointer}
 .jobcard .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px} .jobcard .acts .tp-btn{flex:1 1 90px}
 body.cleaner #nav,body.cleaner #toptabs,body.cleaner #bellBtn,body.cleaner #askBtn,body.cleaner #chatBtn,body.cleaner #refreshBtn{display:none}
 body.cleaner .tab{display:none} body.cleaner #tab-overview{display:block}
+.seg[data-seg="money"] button,.seg[data-seg="more"] button,.seg[data-seg="schedule"] button{padding-left:5px;padding-right:5px;font-size:13.5px;white-space:nowrap;min-width:0}
 a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none} a.tp-hbtn[hidden]{display:none}
 #bellBtn{position:relative}
 .hbadge{position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:#E5484D;color:#fff;font:700 11px/18px var(--tp-font);text-align:center}
@@ -679,7 +684,8 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     if (d.todos && !d.todos.items) d.todos = null;
     if (d.todos) { d.todos.asked = d.todos.asked || []; d.todos.team = d.todos.team || []; }
     d.notices = d.notices || { items: [], unseen: 0, kinds: [] };
-    d.team = d.team || { cleaners: [], conflicts: [], open: 0, days: [], offers: { week: '', rows: [], notUp: 0, waiting: 0, accepted: 0, declined: 0, conflict: 0 }, applicants: [] };
+    if (d.team) d.team.officeTeam = d.team.officeTeam || [];
+    d.team = d.team || { officeTeam: [], cleaners: [], conflicts: [], open: 0, days: [], offers: { week: '', rows: [], notUp: 0, waiting: 0, accepted: 0, declined: 0, conflict: 0 }, applicants: [] };
     if (d.books && !(d.books.moneyOut && d.books.key)) d.books = null;
     return d;
   }
@@ -715,7 +721,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
   var TABS = [['overview', 'Home', 'home'], ['schedule', 'Schedule', 'calendar'], ['money', 'Money', 'wallet'], ['clients', 'Clients', 'people'], ['supplies', 'Supplies', 'box'], ['more', 'More', 'more']];
   var tab = 'overview';
   var view = { schedule: sess.get('sg-sched') || 'visits', money: sess.get('sg-money') || 'history', more: sess.get('sg-more') || 'leads' };
-  if (['todo', 'owed', 'expenses', 'history'].indexOf(view.money) < 0) view.money = 'history';   // older saved names
+  if (['todo', 'owed', 'expenses', 'history', 'spending', 'plan'].indexOf(view.money) < 0) view.money = 'history';   // older saved names
   var VIEWKEY = { schedule: 'sg-sched', money: 'sg-money', more: 'sg-more' };
   function renderTab(name) { if (!D) return; ({ schedule: renderSchedule, money: renderMoney, more: renderMore })[name](); }
   function buildNav() {
@@ -955,23 +961,28 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
         (canOk() ? '<span class="rowacts"><button type="button" class="tp-btn tp-sm tp-ghost" data-okclash="' + esc(c.visitId + '|' + c.personId) + '">OK it</button></span>' : '') + '</div>'; }).join('') +
       okd.map(function (c) { return row({ tile: tile('check', 'tp-green'), title: esc(c.name) + ' · ' + esc(c.client) + ', ' + esc(c.when), sub: 'OK\'d' + (c.ok.by ? ' by ' + esc(c.ok.by) : '') + ': ' + esc(c.ok.reason) }); }).join('') +
       '<div class="note" style="border-top:1px solid var(--tp-line)">A clash is a visit that lands on a date a cleaner said they\'re unavailable, outside the days and hours they\'re open for jobs, or on top of another visit. Change the visit in Jobber, or OK it here with a reason.</div></div>';
-    if (T.cleaners.length) {
+    if (T.cleaners.some(function (c) { return !c.office; })) {
       html += sect('Next week\'s job offers', '', o.week ? 'Week of ' + esc(fmtDate(o.week)) : '') + '<div class="glass">';
       if (!o.rows.length) html += empty('No visits are on next week\'s schedule for the cleaners on the list yet.');
       else {
         html += '<div class="tp-stats" style="margin:12px 15px">' + stat('Accepted', o.accepted) + stat('No answer', o.waiting) + stat('Declined', o.declined + o.conflict) + '</div>';
         html += list(o.rows.filter(function (r) { return r.status !== 'accepted'; }), function (r) { var st = OFFER[r.status] || OFFER['']; return row({ tile: tile(initial(r.name), r.status === 'declined' || r.status === 'conflict' ? 'tp-red' : 'tp-plain'), title: esc(r.name) + ' · ' + esc(r.client), sub: esc(r.when), sub2: r.note ? '"' + esc(r.note) + '"' : '', right: pill(st[0], st[1]) }); }, { max: 8, empty: 'Every offer has been accepted.' });
-        html += '<div style="padding:12px 15px"><button type="button" class="tp-btn tp-block" id="putOffers"' + (o.notUp ? '' : ' disabled') + '>' + (o.notUp ? 'Put ' + plural(o.notUp, 'offer') + ' up' : 'All offers are up') + '</button></div>';
+        html += canOk() ? '<div style="padding:12px 15px"><button type="button" class="tp-btn tp-block" id="putOffers"' + (o.notUp ? '' : ' disabled') + '>' + (o.notUp ? 'Put ' + plural(o.notUp, 'offer') + ' up' : 'All offers are up') + '</button></div>'
+          : '<div class="note">' + (o.notUp ? plural(o.notUp, 'offer') + ' not put up yet. The manager or the owner puts offers up.' : 'All offers are up.') + '</div>';
       }
       html += '<div class="note" style="border-top:1px solid var(--tp-line)">Each cleaner sees their offers on their own hub page and accepts or declines. Declining is fine. The hub doesn\'t text anyone: let them know when offers are up. To move a job, change who is on the visit in Jobber.</div></div>';
+    }
+    if (T.cleaners.length) {
       html += sect('The week ahead') + '<div class="glass" style="overflow-x:auto"><table class="wk"><thead><tr><th></th>' + T.days.map(function (d) { return '<th>' + esc(fmtDate(d, { weekday: 'narrow' })) + '<br>' + esc(String(+d.slice(8))) + '</th>'; }).join('') + '</tr></thead><tbody>' +
         T.cleaners.map(function (c) { return '<tr><td>' + esc(c.name) + '</td>' + c.week.map(function (w) { return '<td><i class="' + w.state + '" title="' + ({ busy: 'jobs', open: 'open, no jobs', away: 'unavailable', closed: 'not open for jobs', unknown: 'no days given yet' })[w.state] + '">' + (w.state === 'away' ? 'off' : w.jobs ? w.jobs : w.state === 'open' ? '0' : '·') + '</i></td>'; }).join('') + '</tr>'; }).join('') +
         '</tbody></table><div class="note" style="border-top:1px solid var(--tp-line)">A number is that day\'s jobs. Green 0 is a day they\'re open with nothing booked. "off" is a date they said they\'re unavailable.</div></div>';
     }
-    html += sect('Cleaners', '<button type="button" data-cleaneradd>Add a cleaner</button>', String(T.cleaners.length)) + '<div class="glass">' +
+    html += sect('Who cleans', '<button type="button" data-cleaneradd>Add a cleaner</button>', String(T.cleaners.length)) + '<div class="glass">' +
       list(T.cleaners, function (c) { var days = Object.keys(c.days).map(function (k) { return k.charAt(0).toUpperCase() + k.slice(1); });
-        return row({ tile: tile(initial(c.name)), title: esc(c.name), sub: dots([days.length ? 'Open ' + esc(days.join(', ')) : 'No open days given yet', c.signedIn ? '' : 'hasn\'t signed in yet']), sub2: c.unavailable.length ? 'Unavailable ' + unavText(c.unavailable[0]) + (c.unavailable.length > 1 ? ' and ' + (c.unavailable.length - 1) + ' more' : '') : (c.jobberName ? '' : '<em class="warntxt" style="font-style:normal">Not matched to a name in Jobber yet</em>'),
-          right: '<span class="rt"><span class="amt num">' + c.jobs7 + '</span><span class="small muted">jobs, 7 days</span></span>', attrs: 'data-cleaner="' + esc(c.id) + '"' }); }, { max: 30, empty: 'No cleaners on the list yet. Add each one with the email they\'ll sign in with.' }) + '</div>';
+        return row({ tile: tile(initial(c.name)), title: esc(c.name) + (c.office ? ' ' + pill('Office team', 'plain') : ''), sub: dots([days.length ? 'Open ' + esc(days.join(', ')) : 'No open days given yet', c.signedIn ? '' : 'hasn\'t signed in yet']), sub2: c.unavailable.length ? 'Unavailable ' + unavText(c.unavailable[0]) + (c.unavailable.length > 1 ? ' and ' + (c.unavailable.length - 1) + ' more' : '') : (c.jobberName ? '' : '<em class="warntxt" style="font-style:normal">Not matched to a name in Jobber yet</em>'),
+          right: '<span class="rt"><span class="amt num">' + c.jobs7 + '</span><span class="small muted">jobs, 7 days</span></span>', attrs: 'data-cleaner="' + esc(c.id) + '"' }); }, { max: 30, empty: 'Nobody here yet. Add each cleaner with the email they\'ll sign in with.' }) +
+      row({ tile: tile('people', 'tp-plain'), title: 'Office team who clean', sub: 'If the owner or the manager also cleans, match them to their name in Jobber here. Don\'t add them as a cleaner.', attrs: 'data-officeclean' }) + '</div>' +
+      '<div class="note">Cleaners sign in and see only their own jobs. People on the office team keep their usual hub and aren\'t sent job offers.</div>';
     return html;
   }
   /* Open-for-jobs days: a tick per day with the hours. Shared by the office's sheet and the cleaner's own page. */
@@ -995,7 +1006,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
   }
   function openCleaner(id, err) {
     var c = D.team.cleaners.filter(function (x) { return x.id === id; })[0]; if (!c) return;
-    TG.sheet(TG.sheetHead(c.name, dots([esc(c.email), esc(c.phone), c.signedIn ? 'has signed in' : 'hasn\'t signed in yet'])) +
+    TG.sheet(TG.sheetHead(c.name, c.office ? 'On the office team. Also cleans.' : dots([esc(c.email), esc(c.phone), c.signedIn ? 'has signed in' : 'hasn\'t signed in yet'])) +
       '<div class="tp-err" id="clErr" role="alert"' + (err ? '' : ' hidden') + '>' + esc(err || '') + '</div>' +
       (c.jobberName ? '' : '<div class="tp-err">Not matched to a name in Jobber yet, so their jobs can\'t be found. Tap Change details.</div>') +
       '<label class="tp-label">Open for jobs</label><p class="muted small" style="margin:0 0 6px">Tick the days they take jobs and the hours. They can set this themselves on their hub page.</p>' + daysEditor(c) +
@@ -1003,7 +1014,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       '<label class="tp-label" style="margin-top:18px">Unavailable dates</label>' + unavEditor(c) +
       '<div class="acts"><button type="button" class="tp-btn tp-ghost" id="clEdit">Change details</button><button type="button" class="tp-btn tp-ghost" data-close>Done</button></div>');
     wireDays(c.id, function () { if ($('#sheet')) openCleaner(id); }, function (m) { openCleaner(id, m); });
-    $('#clEdit').addEventListener('click', function () { cleanerForm(c); });
+    $('#clEdit').addEventListener('click', function () { if (c.office) officeClean(); else cleanerForm(c); });
   }
   function cleanerForm(c) {
     TG.sheet(TG.sheetHead(c ? 'Change details' : 'Add a cleaner', 'They sign in with this email and see only their own jobs, offers and days.') + '<form id="cfForm" novalidate autocomplete="off">' +
@@ -1022,6 +1033,18 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
         .catch(function (x) { b.disabled = false; fail((x && x.message) || 'That didn\'t save. Try again.'); }); });
     if (c) $('#cfRemove').addEventListener('click', function () { if (this.dataset.sure !== '1') { this.dataset.sure = '1'; this.textContent = 'Tap again to take off the list'; return; } this.disabled = true;
       load('removeCleaner', [c.id]).then(function () { TG.closeSheet(); TG.toast(c.name + ' is off the list and can\'t sign in'); }).catch(function (x) { fail((x && x.message) || 'That didn\'t save.'); }); });
+  }
+  /* The owner or manager who also cleans: match them to their Jobber name. They stay office people. */
+  function officeClean(err) {
+    var T = D.team;
+    TG.sheet(TG.sheetHead('Office team who clean', 'Pick each person\'s name as Jobber shows it on visits. Leave it on "Doesn\'t clean" for anyone who doesn\'t.') +
+      T.officeTeam.map(function (p) { return '<label class="tp-label" for="oc' + esc(p.id) + '">' + esc(p.name) + '</label><select class="tp-input" id="oc' + esc(p.id) + '" data-office="' + esc(p.id) + '" data-was="' + esc(p.jobberName) + '"><option value="' + esc(p.jobberName) + '">' + esc(p.jobberName || 'Loading names…') + '</option></select>'; }).join('') +
+      '<div class="tp-err" id="ocErr" role="alert"' + (err ? '' : ' hidden') + '>' + esc(err || '') + '</div><div class="acts"><button type="button" class="tp-btn" id="ocSave">Save</button><button type="button" class="tp-btn tp-ghost" data-close>Cancel</button></div>');
+    call('getJobberNames', []).then(function (j) { var names = JSON.parse(j), taken = T.cleaners.filter(function (c) { return !c.office; }).map(function (c) { return c.jobberName; });
+      $$('#sheet [data-office]').forEach(function (sel) { var cur = sel.dataset.was; sel.innerHTML = '<option value="">Doesn\'t clean</option>' + names.filter(function (n) { return taken.indexOf(n) < 0; }).concat(cur && names.indexOf(cur) < 0 ? [cur] : []).map(function (n) { return '<option' + (n === cur ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join(''); }); }).catch(function () {});
+    $('#ocSave').addEventListener('click', function () { var b = this; b.disabled = true;
+      var changed = $$('#sheet [data-office]').filter(function (sel) { return sel.value !== sel.dataset.was; });
+      changed.reduce(function (p, sel) { return p.then(function () { return load('setOfficeJobber', [sel.dataset.office, sel.value]); }); }, Promise.resolve()).then(function () { TG.closeSheet(); TG.toast(changed.length ? 'Saved' : 'Nothing changed'); }).catch(function (x) { officeClean((x && x.message) || 'That didn\'t save.'); }); });
   }
   function okClash(key) {
     var c = D.team.conflicts.filter(function (x) { return x.visitId + '|' + x.personId === key; })[0]; if (!c) return;
@@ -1086,6 +1109,84 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
         '<label class="tp-label" for="ofNote">Note</label><input class="tp-input" id="ofNote" maxlength="300" placeholder="Optional"><div class="acts"><button type="button" class="tp-btn" id="ofGo">' + (st === 'declined' ? 'Decline' : 'Send') + '</button><button type="button" class="tp-btn tp-ghost" data-close>Cancel</button></div>');
       $('#ofGo').addEventListener('click', function () { this.disabled = true; send($('#ofNote').value); });
     }); });
+  }
+
+  /* ---------- the bank link: a read-only daily feed of the checking account ---------- */
+  function openBankLink(st, err) {
+    if (!st) { TG.sheet(TG.sheetHead('Bank link') + TP.loading('Checking the link…')); call('getBankLink', []).then(function (j) { openBankLink(JSON.parse(j)); }).catch(function (e) { openBankLink({ linked: false }, (e && e.message) || 'The link couldn\'t be checked.'); }); return; }
+    var e = '<div class="tp-err" id="blErr" role="alert"' + (err ? '' : ' hidden') + '>' + esc(err || '') + '</div>', body;
+    if (!st.linked) body = '<p class="muted small" style="margin:0 0 4px">The owner makes an account at bridge.simplefin.org, connects the business checking account there, and creates a setup token. Paste that token here. The hub can then read balances and bank lines once a day. It can\'t move money.</p>' +
+      '<label class="tp-label" for="blToken">SimpleFIN setup token</label><textarea class="tp-input" id="blToken" rows="3" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste the token"></textarea>' + e +
+      '<div class="acts"><button type="button" class="tp-btn" id="blLink">Link the bank</button><button type="button" class="tp-btn tp-ghost" data-close>Cancel</button></div>' +
+      '<div class="acts"><button type="button" class="tp-btn tp-ghost tp-block" data-bankload>Load a bank file instead</button></div>';
+    else if (!st.picked.length) body = '<p class="muted small" style="margin:0 0 6px">Linked. Tick the account the hub should follow. Only tick the business checking account.</p>' +
+      st.accounts.map(function (a) { return '<label class="tp-row" style="padding:9px 0;cursor:pointer"><input type="checkbox" class="tick" data-acct="' + esc(a.id) + '"><span class="tp-t"><b>' + esc(a.name) + '</b><span>' + esc(dots([a.org, money(a.balance, true)])) + '</span></span></label>'; }).join('') + e +
+      '<div class="acts"><button type="button" class="tp-btn" id="blPick">Follow this account</button><button type="button" class="tp-btn tp-ghost" id="blUnlink">Unlink</button></div>';
+    else body = '<p style="margin:0 0 4px"><b>Linked.</b> Following ' + esc(st.accounts.filter(function (a) { return st.picked.indexOf(a.id) >= 0; }).map(function (a) { return a.name; }).join(', ') || 'the account') + '.</p>' +
+      '<p class="muted small" style="margin:0">' + dots([st.balance != null ? 'Balance ' + money(st.balance, true) : '', st.lastOk ? 'last checked ' + esc(ago(st.lastOk)) : 'not checked yet', st.added != null ? plural(st.added, 'new line') + ' last time' : '', 'bank lines from ' + esc(fmtDate(st.since)) + ' on']) + '</p>' +
+      (st.error ? '<div class="tp-err" role="alert">' + esc(st.error) + '</div>' : '') + e +
+      '<p class="muted small" style="margin:10px 0 0">It checks twice a day by itself. Don\'t load bank files while the link is on: the same line could be counted twice.</p>' +
+      '<div class="acts"><button type="button" class="tp-btn" id="blSync">Check now</button><button type="button" class="tp-btn tp-ghost" id="blUnlink">Unlink</button></div>';
+    TG.sheet(TG.sheetHead('Bank link', 'Through SimpleFIN. Read-only.') + body);
+    var busy = function (b) { b.disabled = true; b.innerHTML = '<span class="tp-mk tp-sm tp-white"></span>'; }, fail = function (x) { openBankLink(st, (x && x.message) || 'That didn\'t work. Try again.'); };
+    if ($('#blLink')) $('#blLink').addEventListener('click', function () { var v = $('#blToken').value; busy(this); call('linkBank', [v]).then(function (j) { openBankLink(JSON.parse(j)); }).catch(fail); });
+    if ($('#blPick')) $('#blPick').addEventListener('click', function () { var ids = $$('#sheet [data-acct]').filter(function (c) { return c.checked; }).map(function (c) { return c.dataset.acct; }); if (!ids.length) return fail({ message: 'Tick an account first.' }); busy(this);
+      call('pickBankAccounts', [ids]).then(function (j) { SPEND = null; PLAN = null; openBankLink(JSON.parse(j)); renderMoney(); }).catch(fail); });
+    if ($('#blSync')) $('#blSync').addEventListener('click', function () { busy(this); call('syncBank', []).then(function (j) { var r = JSON.parse(j); SPEND = null; PLAN = null; renderMoney(); TG.closeSheet(); TG.toast(r.added ? plural(r.added, 'new bank line') + ' added' : 'Nothing new at the bank'); }).catch(fail); });
+    if ($('#blUnlink')) $('#blUnlink').addEventListener('click', function () { if (this.dataset.sure !== '1') { this.dataset.sure = '1'; this.textContent = 'Tap again to unlink'; return; } busy(this); call('unlinkBank', []).then(function (j) { openBankLink(JSON.parse(j)); }).catch(fail); });
+  }
+
+  /* ---------- the money plan: the monthly review, what the business can pay, the 13-week look-ahead, debts, jobs that run over, clients who stopped ---------- */
+  var PLAN = null, planErr = '', planBusy = false;
+  function loadPlanPage() { if (planBusy) return; planBusy = true; planErr = ''; call('getPlan').then(function (j) { PLAN = JSON.parse(j); }).catch(function (e) { planErr = (e && e.message) || 'The plan didn\'t load.'; }).then(function () { planBusy = false; renderMoney(); }); }
+  function pctPill(p) { return p == null ? pill('n/a', 'plain') : pill(p + '%', p > 55 ? 'bad' : p >= 45 ? 'warn' : 'ok'); }
+  function planView() {
+    if (!PLAN) { if (!planErr) loadPlanPage(); return '<div class="glass">' + (planErr ? empty(planErr, '<div><button type="button" class="tp-btn" data-planretry>Try again</button></div>') : TP.loading('Working out the plan…')) + '</div>'; }
+    var P = PLAN, R = P.review, html = '', numBtn = '<button type="button" data-plannumbers>Change the numbers</button>';
+    if (P.stale > 40) html += '<div class="tp-banner warn" style="cursor:default"><span class="tp-bi">' + TP.svg('warn') + '</span>Bank data stops at <b>' + esc(fmtDate(P.through)) + '</b>. The review, the pay number and the bills below are only as fresh as that. Link the bank or load the latest file on the Spending tab.</div>';
+    if (R) {
+      html += sect('Monthly review', '', esc(monthName(R.month, true))) + '<div class="tp-stats">' + stat('Earned', money(R.earned), R.prev ? esc(monthName(R.prev.month)) + ' ' + money(R.prev.earned) : '') + stat('Business costs', money(R.costs), R.prev ? esc(monthName(R.prev.month)) + ' ' + money(R.prev.costs) : '') +
+        stat('Left over', money(R.left), 'Earned minus costs') + stat('Owner took', money(R.ownerTake), R.ownerTake > R.left ? money(R.ownerTake - R.left) + ' more than was left' : 'Within what was left') + '</div>' +
+        '<div class="glass" style="margin-top:12px">' + row({ tile: tile('people', 'tp-plain'), title: 'Cleaner pay as a share of what came in', sub: P.margin.map(function (m) { return esc(monthName(m.m)) + (m.partial ? ' so far' : '') + ' ' + (m.pct == null ? 'n/a' : m.pct + '%'); }).join(' · '), sub2: 'Green under 45%, red over 55%.', right: pctPill(R.cleanerPct) }) +
+        row({ tile: tile('dollar', 'tp-plain'), title: 'Debts', sub: plural(P.debts.length, 'debt') + ' on the list', right: amt(P.debtTotal) }) +
+        (D.plan ? row({ tile: tile('check', 'tp-plain'), title: 'Plan items done', sub: D.plan.map(function (g) { return esc(g.name) + ' ' + g.done + ' of ' + g.total; }).join(' · ') }) : '') +
+        '<div class="note" style="border-top:1px solid var(--tp-line)"><b>Owner took</b> is money moved from business checking to the owner\'s own accounts, minus what was moved back. IRS payments are separate. In ' + esc(P.owner.year) + ': ' + money(P.owner.out) + ' out, ' + money(P.owner.back) + ' back in, ' + money(P.owner.out - P.owner.back) + ' net. IRS ' + money(P.owner.irs) + '.</div></div>';
+      if (P.afford != null) html += sect('What the business can afford to pay the owner', numBtn) + '<div class="glass">' + row({ tile: tile('wallet'), title: money(P.afford) + ' a month', sub: 'The average left over in the last two full months, minus ' + P.numbers.taxPct + '% set aside for taxes.', sub2: 'Taken on average in those months: ' + money(P.took) + (P.took > P.afford ? ', which is ' + money(P.took - P.afford) + ' more.' : '.'), right: pill(P.took > P.afford ? 'Over' : 'Within', P.took > P.afford ? 'bad' : 'ok') }) + '</div>';
+    } else html += '<div class="glass">' + empty('The review needs at least one full month of bank lines.') + '</div>';
+    html += sect('13-week cash look-ahead', numBtn, P.start == null ? 'no starting balance' : 'from ' + money(P.start)) + '<div class="glass" style="overflow-x:auto"><table class="tp-table num"><thead><tr><th>Week of</th><th class="r">In</th><th class="r">Out</th><th class="r">Ends at</th></tr></thead><tbody>' +
+      P.calendar.map(function (c) { return '<tr title="' + esc(dots([c.parts.onWay ? 'on the way ' + money(c.parts.onWay) : '', c.parts.invoices ? 'invoices due ' + money(c.parts.invoices) : '', c.parts.booked ? 'booked visits ' + money(c.parts.booked) : '', 'cleaner pay ' + money(c.payroll), c.bills ? 'bills ' + money(c.bills) : ''])) + '"><td>' + esc(fmtDate(c.week)) + '</td><td class="r">' + money(c['in']) + '</td><td class="r">' + money(c.out) + '</td><td class="r">' + (c.end == null ? '·' : '<span class="' + (c.flag === 'bad' ? 'badtxt' : c.flag === 'warn' ? 'warntxt' : '') + '" style="font-weight:700">' + money(c.end) + '</span>') + '</td></tr>'; }).join('') + '</tbody></table>' +
+      '<div class="note" style="border-top:1px solid var(--tp-line)">An estimate. <b>In</b> is money on the way from Jobber, open invoices by their due date, and visits already on the schedule (counted the week after the clean). <b>Out</b> is cleaner pay (' + money(P.numbers.payroll == null || P.numbers.payroll === '' ? P.payrollAvg : P.numbers.payroll) + ' a week' + (P.numbers.payroll == null || P.numbers.payroll === '' ? ', the 8-week average' : '') + '), the regular bills on their usual day, and debt payments. Owner pay isn\'t taken out.' +
+      (P.pastDue ? ' ' + money(P.pastDue) + ' past due is not counted as coming in.' : '') + (P.start == null ? ' <b>Type in today\'s bank balance with "Change the numbers", or link the bank, to see where each week ends.</b>' : ' Red ends below zero. Amber ends with less than one week of cleaner pay.') + '</div></div>';
+    html += sect('Debts', '<button type="button" data-debtadd>Add a debt</button>', money(P.debtTotal)) + '<div class="glass">' + list(P.debts, function (d) { return row({ tile: tile(initial(d.lender), 'tp-red'), title: esc(d.lender), sub: dots([esc(d.kind), d.payment ? money(d.payment) + (d.every === 'week' ? ' a week' : d.every === 'month' ? ' a month' : '') : '', d.original ? 'of ' + money(d.original) : '']), sub2: esc(d.notes), right: amt(d.balance), attrs: 'data-debt="' + esc(d.id) + '"' }); }, { max: 20, empty: 'No debts on the list. Add each loan, card balance and advance.' }) + '</div>';
+    html += sect('Jobs that run over', numBtn, P.over.length ? money(P.overTotal) + ' a month' : '') + '<div class="glass">' + list(P.over, function (j) { return row({ tile: tile(initial(j.client), 'tp-amber'), title: esc(j.client), sub: dots([money(j.price) + ' a clean', j.hours + ' hrs on the clock', plural(j.visits, 'clean') + ' in 60 days']), sub2: 'Cleaner pay is about ' + j.pct + '% of the price at $' + P.numbers.payRate + ' an hour.', right: '<span class="rt"><span class="amt num badtxt">' + money(j.overMonth) + '</span><span class="small muted">over, a month</span></span>' }); },
+      { max: 6, empty: 'No job in the last 60 days costs more than 45% of its price in cleaner pay, going by clocked hours.' }) + '<div class="note" style="border-top:1px solid var(--tp-line)">Clocked hours times the average pay rate, against 45% of the visit\'s price. Only visits with time on the clock count. A list to reprice or re-plan, not a judgment of anyone.</div></div>';
+    html += sect('Regular clients who stopped', '', P.lostCount ? money(P.lostTotal) + ' a month' : '') + '<div class="glass">' + list(P.lost, function (c) { return row({ tile: tile(initial(c.name), 'tp-plain'), title: esc(c.name), sub: dots([esc(c.often), money(c.price) + ' a clean', 'last clean ' + esc(fmtDate(c.last))]), sub2: esc(c.phone), right: '<span class="rt"><span class="amt num">' + money(c.month) + '</span><span class="small muted">a month</span></span>', attrs: 'data-clientid="' + esc(c.id) + '"' }); },
+      { max: 6, empty: 'No regular client has gone quiet for 60 days.' }) + '<div class="note" style="border-top:1px solid var(--tp-line)">Came on a regular rhythm, no clean in 60 days, nothing booked. Worth a call. The hub never contacts a client.</div></div>';
+    html += sect('Weekly note', '<button type="button" id="noteCopy">Copy</button>') + '<div class="glass pad"><pre id="noteText" style="margin:0;white-space:pre-wrap;font:inherit;font-size:14.5px;line-height:1.5">' + esc(P.note) + '</pre></div><div class="note">A draft for you to read, fix and send yourself. The hub sends nothing.</div>';
+    return html;
+  }
+  function planNumbers(err) {
+    var n = PLAN.numbers, v = function (x) { return esc(x == null ? '' : x); };
+    TG.sheet(TG.sheetHead('The plan\'s numbers', 'These feed the pay number, the look-ahead and the jobs that run over.') +
+      '<div class="fgrid"><div><label class="tp-label" for="pnRate">Average cleaner pay, $ an hour</label><input class="tp-input" id="pnRate" inputmode="decimal" value="' + v(n.payRate) + '"></div><div><label class="tp-label" for="pnTax">Set aside for taxes, %</label><input class="tp-input" id="pnTax" inputmode="decimal" value="' + v(n.taxPct) + '"></div></div>' +
+      '<label class="tp-label" for="pnPay">Cleaner pay a week</label><div class="money"><input class="tp-input" id="pnPay" inputmode="decimal" placeholder="Blank uses the 8-week average, ' + esc(money(PLAN.payrollAvg)) + '" value="' + v(n.payroll) + '"></div>' +
+      (PLAN.linked ? '<p class="muted small" style="margin:10px 0 0">The starting balance comes from the bank link.</p>' : '<label class="tp-label" for="pnBal">Bank balance today</label><div class="money"><input class="tp-input" id="pnBal" inputmode="decimal" placeholder="Business checking" value="' + v(n.balance) + '"></div>') +
+      '<div class="tp-err" id="pnErr" role="alert"' + (err ? '' : ' hidden') + '>' + esc(err || '') + '</div><div class="acts"><button type="button" class="tp-btn" id="pnSave">Save</button><button type="button" class="tp-btn tp-ghost" data-close>Cancel</button></div>');
+    $('#pnSave').addEventListener('click', function () { this.disabled = true;
+      call('savePlanNumbers', [{ payRate: $('#pnRate').value, taxPct: $('#pnTax').value, payroll: $('#pnPay').value.trim(), balance: $('#pnBal') ? $('#pnBal').value.trim() : n.balance }]).then(function (j) { PLAN = JSON.parse(j); TG.closeSheet(); renderMoney(); TG.toast('Saved'); }).catch(function (x) { planNumbers((x && x.message) || 'That didn\'t save.'); }); });
+  }
+  function debtForm(id, err) {
+    var d = id ? PLAN.debts.filter(function (x) { return x.id === id; })[0] : null; if (id && !d) return; d = d || { every: 'month' };
+    var v = function (k) { return esc(d[k] == null ? '' : d[k]); }, opt = function (k, t) { return '<option value="' + k + '"' + (d.every === k ? ' selected' : '') + '>' + t + '</option>'; };
+    TG.sheet(TG.sheetHead(d.id ? 'Change a debt' : 'Add a debt') + '<label class="tp-label" for="dbLender">Owed to</label><input class="tp-input" id="dbLender" maxlength="120" value="' + v('lender') + '">' +
+      '<div class="fgrid"><div><label class="tp-label" for="dbKind">Kind</label><input class="tp-input" id="dbKind" maxlength="60" placeholder="Card, loan, advance" value="' + v('kind') + '"></div><div><label class="tp-label" for="dbBal">Still owed</label><div class="money"><input class="tp-input" id="dbBal" inputmode="decimal" value="' + v('balance') + '"></div></div></div>' +
+      '<div class="fgrid"><div><label class="tp-label" for="dbPay">Payment</label><div class="money"><input class="tp-input" id="dbPay" inputmode="decimal" placeholder="Optional" value="' + v('payment') + '"></div></div><div><label class="tp-label" for="dbEvery">How often</label><select class="tp-input" id="dbEvery">' + opt('month', 'Every month') + opt('week', 'Every week') + opt('none', 'No set payment') + '</select></div></div>' +
+      '<div class="fgrid"><div><label class="tp-label" for="dbDay">Day of the month it\'s due</label><input class="tp-input" id="dbDay" inputmode="numeric" placeholder="Like 15" value="' + v('dueDay') + '"></div><div><label class="tp-label" for="dbOrig">Borrowed at the start</label><div class="money"><input class="tp-input" id="dbOrig" inputmode="decimal" placeholder="Optional" value="' + v('original') + '"></div></div></div>' +
+      '<label class="tp-label" for="dbNotes">Notes</label><input class="tp-input" id="dbNotes" maxlength="500" value="' + v('notes') + '">' +
+      '<div class="tp-err" id="dbErr" role="alert"' + (err ? '' : ' hidden') + '>' + esc(err || '') + '</div><div class="acts"><button type="button" class="tp-btn" id="dbSave">Save</button>' + (d.id ? '<button type="button" class="tp-btn tp-ghost" id="dbGone">Paid off, remove</button>' : '<button type="button" class="tp-btn tp-ghost" data-close>Cancel</button>') + '</div>');
+    var send = function (extra) { return call('saveDebt', [Object.assign({ id: d.id || null, lender: $('#dbLender').value, kind: $('#dbKind').value, balance: $('#dbBal').value.trim(), payment: $('#dbPay').value.trim(), every: $('#dbEvery').value, dueDay: $('#dbDay').value, original: $('#dbOrig').value.trim(), notes: $('#dbNotes').value }, extra || {})]).then(function (j) { PLAN = JSON.parse(j); TG.closeSheet(); renderMoney(); TG.toast('Saved'); }).catch(function (x) { debtForm(id, (x && x.message) || 'That didn\'t save.'); }); };
+    $('#dbSave').addEventListener('click', function () { this.disabled = true; send(); });
+    if ($('#dbGone')) $('#dbGone').addEventListener('click', function () { if (this.dataset.sure !== '1') { this.dataset.sure = '1'; this.textContent = 'Tap again to remove'; return; } this.disabled = true; send({ remove: true }); });
   }
 
   /* ---------- load the bank's monthly file ---------- */
@@ -1333,6 +1434,17 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     if (!w || !w.people || !w.people.length) return empty(emptyText);
     return w.people.map(function (p) { return row({ tile: tile(initial(p.name), 'tp-plain'), title: esc(p.name), sub: dots([plural(p.entries, 'entry', 'entries'), p.unapproved ? '<em class="badtxt" style="font-style:normal">' + p.unapproved + ' not approved</em>' : '']), right: '<span class="amt num">' + p.hours.toFixed(2) + ' hrs</span>' }); }).join('');
   }
+  /* Job timing loads when the tab is opened: it reads 8 weeks of visits and clock-ins. */
+  var jobhBusy = false, jobhErr = '';
+  function timingView() {
+    if (D.jobHours && D.jobHours.rows) return jobTiming();
+    if (!jobhBusy && !jobhErr) { jobhBusy = true; call('getJobHours').then(function (j) { D.jobHours = JSON.parse(j); jobAll = null; }).catch(function (e) { jobhErr = (e && e.message) || 'Job timing didn\'t load.'; }).then(function () { jobhBusy = false; if (view.schedule === 'timing') renderSchedule(); }); }
+    return sect('Job timing') + '<div class="glass">' + (jobhErr ? empty(jobhErr) : TP.loading('Comparing scheduled time with time on site…')) + '</div>';
+  }
+  function wireJobTools() {
+    var q = $('#jobQ'); if (q) q.addEventListener('input', function () { jobQuery = q.value.toLowerCase(); var n = 0; $$('#tab-schedule .jrow').forEach(function (r) { var on = !jobQuery || r.dataset.q.indexOf(jobQuery) >= 0; r.hidden = !on; if (on) n++; }); var c = $('#jobCount'); if (c) c.textContent = plural(n, 'job'); });
+    var so = $('#jobSort'); if (so) so.addEventListener('change', function () { jobSort = so.value; renderSchedule(); });
+  }
   function jobTiming() {
     var jh = D.jobHours, link = sheetLink();
     var html = sect('Job timing', link ? '<a href="' + esc(safeUrl(link)) + '" target="_blank" rel="noopener">Full table</a>' : '', jh ? 'last ' + jh.weeks + ' weeks' : '');
@@ -1370,7 +1482,8 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       (s.ok ? '<div class="big">' + s.today.length + '<small>' + (s.today.length === 1 ? 'visit' : 'visits') + '</small></div><div class="heroSub">' + dots([done ? done + ' done' : '', lateToday ? lateToday + ' not marked done' : '', (s.weekCount || 0) + ' on the schedule this week']) + '</div>' +
         (s.today.length ? '<span class="bar"><i style="width:' + Math.round(done / s.today.length * 100) + '%"></i></span>' : '')
         : '<div class="heroSub">The schedule couldn\'t load from Jobber. ' + esc(s.error || 'Try the refresh button.') + '</div>') + '</div>';
-    var html = hero + TG.seg('schedule', [['visits', 'Visits'], ['arrivals', 'Arrivals'], ['hours', 'Hours']], v);
+    var html = hero + TG.seg('schedule', [['visits', 'Visits'], ['arrivals', 'Arrivals'], ['hours', 'Hours'], ['timing', 'Timing']], v);
+    if (v === 'timing') { $('#tab-schedule').innerHTML = html + timingView(); wireJobTools(); return; }
     if (v === 'visits') {
       if (!s.ok) html += '<div class="glass">' + empty('The schedule couldn\'t load from Jobber. ' + (s.error || 'Try the refresh button.')) + '</div>';
       else {
@@ -1668,7 +1781,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       (c.hidden ? '' : stat('Cash in, ' + m0, money(c.thisMonth), money(c.lastMonth) + ' in ' + esc(m1))) +
       stat('Not billed yet', money(u.drafts.t + u.jobs.t), plural(u.drafts.n, 'draft') + ', ' + plural(u.jobs.n, 'job')) +
       '</div>';
-    var html = hero + stats + TG.seg('money', (c.hidden ? [] : [['history', c.bank ? 'Bank' : 'History']]).concat([['todo', 'To bill'], ['owed', 'Who owes']]).concat(me.owner || me.bookkeeper ? [['spending', 'Spending', SPEND ? SPEND.toSortCount : 0]] : []), v);
+    var html = hero + stats + TG.seg('money', (c.hidden ? [] : [['history', c.bank ? 'Bank' : 'History']]).concat([['todo', 'To bill'], ['owed', 'Who owes']]).concat(me.owner || me.bookkeeper ? [['spending', 'Spending', SPEND ? SPEND.toSortCount : 0], ['plan', 'Plan']] : []), v);
 
     if (v === 'todo') {
       var todos = [];
@@ -1685,6 +1798,8 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       html += owedView();
     } else if (v === 'spending' && (me.owner || me.bookkeeper)) {
       html += spendingView();
+    } else if (v === 'plan' && (me.owner || me.bookkeeper)) {
+      html += planView();
     } else if (v === 'expenses') {
       html += expensesView();
     } else {
@@ -1709,7 +1824,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     if (!SPEND) { if (!spendErr) loadSpend(); return '<div class="glass">' + (spendErr ? empty(spendErr, '<div><button type="button" class="tp-btn" data-spendretry>Try again</button></div>') : TP.loading('Adding up the bank…')) + '</div>'; }
     var s = SPEND; if (s.empty) return '<div class="glass">' + empty('No bank data yet.', D.me.owner || D.me.bookkeeper ? '<div><button type="button" class="tp-btn" data-bankload>Load a bank file</button></div>' : '') + '</div>';
     var y = s.ytd, T = { good: ['check', 'tp-green'], warn: ['warn', 'tp-amber'], bad: ['warn', 'tp-red'], info: ['dollar', 'tp-plain'] };
-    var html = sect('What stands out', '<button type="button" data-bankload>Load a bank file</button>', 'Bank data through ' + esc(fmtDate(s.through))) + '<div class="glass">' +
+    var html = sect('What stands out', '<button type="button" data-banklink>Bank link</button>', 'Bank data through ' + esc(fmtDate(s.through))) + '<div class="glass">' +
       s.insights.map(function (i) { var t = T[i.tone] || T.info; return row({ tile: tile(t[0], t[1]), title: esc(i.title), below: esc(i.text), attrs: i.category ? bankAttr({ dir: 'out', grp: i.grp, category: i.category, month: s.month }) : '' }); }).join('') + '</div>';
     html += '<div class="tp-stats" style="margin-top:14px">' + stat('Earned, ' + esc(y.year), money(y.earned), 'Jobber payouts and deposits') + stat('Business costs', money(y.costs), y.cleanerPct != null ? 'Cleaner pay is ' + y.cleanerPct + '% of earned' : '') +
       stat('Left over', money(y.left), 'Earned minus business costs') + stat('Owner took', money(y.ownerTake), 'Transfers out minus money put in') + '</div>';
@@ -1888,7 +2003,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     var cols = supLayout(loc);
     return '<div class="glass suptab" data-suplist="' + esc(loc) + '"><table class="tp-table"><thead><tr><th>Product</th>' + cols.map(function (c) { return '<th>' + esc(c[1]) + '</th>'; }).join('') + '</tr></thead><tbody>' +
       here.map(function (x) { return '<tr data-row="' + esc(x.id) + '"><td class="prod"><span class="pc"><button type="button" class="cellopen" data-supply="' + esc(x.id) + '" aria-label="Open ' + esc(x.item) + '">' + TP.svg('chev') + '</button>' +
-        '<input class="cell" data-cell="item" data-id="' + esc(x.id) + '" maxlength="80" autocomplete="off" value="' + esc(x.item) + '" aria-label="Product">' + (x.status === 'needed' ? pill('To order', 'bad') : x.status === 'ordered' ? pill('Ordered', 'warn') : '') + '</span></td>' +
+        '<button type="button" class="prodname" data-supply="' + esc(x.id) + '">' + esc(x.item) + (x.status === 'needed' ? ' <em class="badtxt" style="font-style:normal">· to order</em>' : x.status === 'ordered' ? ' <em class="warntxt" style="font-style:normal">· ordered</em>' : '') + '</button><input class="cell" data-cell="item" data-id="' + esc(x.id) + '" maxlength="80" autocomplete="off" value="' + esc(x.item) + '" aria-label="Product">' + (x.status === 'needed' ? pill('To order', 'bad') : x.status === 'ordered' ? pill('Ordered', 'warn') : '') + '</span></td>' +
         cols.map(function (c) { return '<td><input class="cell" data-cell="' + c[0] + '" data-id="' + esc(x.id) + '" maxlength="40" autocomplete="off"' + (c[0] === 'cost' ? ' inputmode="decimal"' : '') + ' value="' + esc(supEditVal(x, c[0])) + '" aria-label="' + esc(c[1] + ', ' + x.item) + '"></td>'; }).join('') + '</tr>'; }).join('') +
       '<tr class="addrow"><td class="prod"><span class="pc"><span class="cellopen plus" aria-hidden="true">' + TP.svg('plus', 2.2) + '</span><input class="cell" data-newat="' + esc(loc) + '" maxlength="80" autocomplete="off" placeholder="Add a product" aria-label="Add a product at ' + esc(loc) + '"></span></td>' + cols.map(function () { return '<td></td>'; }).join('') + '</tr>' +
       '</tbody></table></div>';
@@ -2121,6 +2236,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     var tn = t.closest('[data-todonote]'); if (tn) { openTodoNotes(tn.dataset.todonote); return; }
     if (t.closest('[data-todoadd]')) { todoForm(null); return; }
     if (t.closest('[data-cleaneradd]')) { cleanerForm(null); return; }
+    if (t.closest('[data-officeclean]')) { officeClean(); return; }
     var cl2 = t.closest('[data-cleaner]'); if (cl2) { openCleaner(cl2.dataset.cleaner); return; }
     var oc = t.closest('[data-okclash]'); if (oc) { okClash(oc.dataset.okclash); return; }
     if (t.closest('[data-applicantadd]')) { applicantForm(null); return; }
@@ -2134,6 +2250,12 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     var bt = t.closest('[data-banktx]'); if (bt && !t.closest('input')) { openBankTx(bt.dataset.banktx); return; }
     if (t.closest('[data-spendretry]')) { spendErr = ''; renderMoney(); return; }
     if (t.closest('[data-bankload]')) { openBankLoad(); return; }
+    if (t.closest('[data-banklink]')) { openBankLink(); return; }
+    if (t.closest('[data-planretry]')) { PLAN = null; planErr = ''; renderMoney(); return; }
+    if (t.closest('[data-plannumbers]')) { planNumbers(); return; }
+    if (t.closest('[data-debtadd]')) { debtForm(null); return; }
+    var db = t.closest('[data-debt]'); if (db) { debtForm(db.dataset.debt); return; }
+    if (t.closest('#noteCopy')) { var nt = $('#noteText').textContent; (navigator.clipboard ? navigator.clipboard.writeText(nt) : Promise.reject()).then(function () { TG.toast('Copied. Paste it into an email or a message.'); }, function () { TG.toast('Press and hold the note to copy it.'); }); return; }
     if (t.closest('[data-addexp]')) { openExpense(); return; }
     var en = t.closest('[data-entered]');
     if (en) {
@@ -2240,7 +2362,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
   function refresh() {
     var b = $('#refreshBtn'); if (b.classList.contains('spin')) return;
     b.classList.add('spin'); $('#updated').innerHTML = '<span class="syncdot busy"></span><span>Getting the latest…</span>';
-    SPEND = null; CLIENTS = null;
+    SPEND = null; CLIENTS = null; PLAN = null;
     load('refreshNow').then(function (d) { if (!d.note) TG.toast('Up to date'); })
       .catch(function (err) { $('#updated').innerHTML = '<span class="syncdot bad"></span><span>Refresh didn\'t finish: ' + esc((err && err.message) || 'unknown error') + '</span>'; })
       .then(function () { b.classList.remove('spin'); });

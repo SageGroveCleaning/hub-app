@@ -7,7 +7,7 @@
     url: 'https://gshpvmuwjpgzmxjqiewp.supabase.co',
     key: 'sb_publishable_fVMD-KLmh2KqUX6t446dCQ_-SAspNaR',
     tz: 'America/New_York',
-    version: '2026.11.28.12',
+    version: '2026.11.29.1',
     graceMin: 10,
     answerBy: 'Thursday at 6 PM',   // when the office would like job offers answered by
     showArrivals: true,  // first clock-in against the visit's start time. Information for the office, not a score sent to anyone.
@@ -261,7 +261,8 @@
         D.todos = td.mine; D.plan = td.plan;
         PREFS = r[19][0] || { notify: {}, seen: [], push: {} };
         r[20].forEach(function (x) { if (x.key === 'chat_url' && /^https:\/\//.test(String(x.value))) D.chatUrl = String(x.value); });
-        D.team = teamSection(r[21], r[22], r[23], r[24], r[25], r[26], r[27], team, now);
+        LAST = D;
+        D.team = teamSection(r[21], r[22], r[23], r[24], r[25], r[26], r[27], team, now, r[28]);
         D.notices = noticesSection(D, td.all, r[18], me, team, now);
         return D;
       });
@@ -269,7 +270,7 @@
   }
 
   /* ---------- supplies ---------- */
-  var ME = null, TEAM = [];
+  var ME = null, TEAM = [], LAST = null;
   var SUP_DEFAULT = [['have', '# we have'], ['orderedOn', 'Ordered on'], ['orderQty', 'How many'], ['cost', 'Cost $'], ['reordered', 'Re-ordered?'], ['eom', 'EOM total']];
   var SUP_COL = { item: 'item', have: 'have', orderedOn: 'ordered_on', orderQty: 'order_qty', cost: 'cost', arrivedOn: 'arrived_on', reordered: 'reordered', eom: 'eom', date: 'date', requested: 'requested', note: 'note' };
   function suppliesSection(rows, locs, log, team) {
@@ -576,7 +577,7 @@
   }
   function plur(n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); }
   function txView(t) { return { id: t.id, dir: t.direction, date: t.date, desc: t.description, amount: num(t.amount), grp: t.grp, category: t.category, type: t.type, paidTo: t.paid_to, notes: t.notes, byHand: !!t.sorted_at }; }
-  function guessKey(desc) { return String(desc || '').replace(/\s+/g, ' ').trim().split(' ').filter(function (w) { return !/^[\d#*\/.-]+$/.test(w); }).slice(0, 3).join(' ').slice(0, 60); }
+  function guessKey(desc) { return String(desc || '').replace(/\s+/g, ' ').trim().split(' ').filter(function (w) { return !/\d/.test(w); }).slice(0, 3).join(' ').slice(0, 60); }   // words with digits are payment numbers and dates: they change every time
   var BANKFILE = null;
   /* A CSV file as rows of cells. Handles quotes, commas and line breaks inside quotes. */
   function csv(text) {
@@ -621,7 +622,7 @@
       return sb.from('bank_tx').update(patch).eq('id', String(id)).select('id,direction').then(function (r) {
         var me = saved(r, 'That bank line isn\'t there any more.')[0];
         if (!form.same) return;
-        var like = (TX || []).filter(function (t) { return t.id !== me.id && t.direction === me.direction && !t.sorted_at && (t.grp === 'Unknown' || !t.paid_to) && t.description.toLowerCase().indexOf(contains.toLowerCase()) >= 0; }).map(function (t) { return t.id; });
+        var like = (TX || []).filter(function (t) { return t.id !== me.id && t.direction === me.direction && !t.sorted_at && t.description.toLowerCase().indexOf(contains.toLowerCase()) >= 0; }).map(function (t) { return t.id; });   // every line with that text that nobody has sorted by hand
         also = like.length;
         return sb.from('bank_rules').insert({ applies: me.direction, contains: contains, grp: patch.grp, category: patch.category, type: patch.type, paid_to: patch.paid_to, sort: 5 }).then(function (x) { saved(x);
           return like.length ? sb.from('bank_tx').update({ grp: patch.grp, category: patch.category, type: patch.type, paid_to: patch.paid_to }).in('id', like).select('id').then(function (y) { saved(y); }) : null; });
@@ -825,12 +826,15 @@
     others.forEach(function (o) { if (o.id === v.id || o.all_day || v.all_day) return; var os = time(o.start_at), oe = o.end_at ? time(o.end_at) : os + 2 * 36e5; if (st.getTime() < oe && en.getTime() > os) why.push('is also at ' + (o.client_name || 'another job') + ' at ' + clock(new Date(o.start_at))); });
     return why;
   }
-  function teamSection(people, avail, unav, visits, offers, overrides, applicants, team, now) {
+  function teamSection(people, avail, unav, visits, offers, overrides, applicants, team, now, office) {
+    office = office || [];
+    // People on the office team who also clean count here too, so their visits show in the week ahead and in clash checks. They don't get job offers.
+    people = people.concat(office.filter(function (p) { return p.jobber_name; }).map(function (p) { return { id: p.id, name: p.name, role: 'cleaner', active: true, user_id: 'office', jobber_name: p.jobber_name, office: p.role }; }));
     var names = {}; team.forEach(function (p) { names[p.id] = p.name; });
     var today = ymd(now), thisMon = startOfWeek(now), nextMon = addDays(thisMon, 7), afterMon = addDays(thisMon, 14), week = ymd(nextMon);
     var cleaners = people.filter(function (p) { return p.role === 'cleaner' && p.active; }).map(function (p) {
       var a = avail.filter(function (x) { return x.person_id === p.id; })[0] || {};
-      return { id: p.id, name: p.name, email: p.email || '', phone: p.phone || '', jobberName: p.jobber_name || '', signedIn: !!p.user_id, days: cleanDays(a.days), hoursWanted: a.hours_wanted == null ? '' : a.hours_wanted, note: a.note || '',
+      return { id: p.id, name: p.name, office: p.office || '', email: p.email || '', phone: p.phone || '', jobberName: p.jobber_name || '', signedIn: !!p.user_id, days: cleanDays(a.days), hoursWanted: a.hours_wanted == null ? '' : a.hours_wanted, note: a.note || '',
         unavailable: unav.filter(function (u) { return u.person_id === p.id && u.to_date >= today; }).sort(function (x, y) { return x.from_date < y.from_date ? -1 : 1; }).map(unavView) }; });
     var byName = {}; cleaners.forEach(function (c) { if (c.jobberName) byName[c.jobberName] = c; });
     var ok = {}; overrides.forEach(function (o) { ok[o.visit_id + '|' + o.person_id] = { reason: o.reason, by: names[o.by] || '', at: o.at }; });
@@ -848,14 +852,14 @@
         var why = clashes(v, c, mine), key = v.id + '|' + c.id;
         if (why.length) conflicts.push({ visitId: v.id, personId: c.id, name: c.name, client: v.client_name || '', start: v.start_at, when: shortDay(ymd(new Date(v.start_at))) + (v.all_day ? '' : ', ' + clock(new Date(v.start_at))), why: why, ok: ok[key] || null });
         var t = time(v.start_at);
-        if (t >= nextMon.getTime() && t < afterMon.getTime()) { var o = off[key]; offerRows.push({ visitId: v.id, personId: c.id, name: c.name, client: v.client_name || '', start: v.start_at, when: shortDay(ymd(new Date(v.start_at))) + (v.all_day ? '' : ', ' + clock(new Date(v.start_at))),
+        if (!c.office && t >= nextMon.getTime() && t < afterMon.getTime()) { var o = off[key]; offerRows.push({ visitId: v.id, personId: c.id, name: c.name, client: v.client_name || '', start: v.start_at, when: shortDay(ymd(new Date(v.start_at))) + (v.all_day ? '' : ', ' + clock(new Date(v.start_at))),
           status: o ? o.status : '', note: o ? o.note : '', answeredAt: o ? o.answered_at : '' }); }
       });
     });
     conflicts.sort(function (a, b) { return time(a.start) - time(b.start); }); offerRows.sort(function (a, b) { return time(a.start) - time(b.start); });
     var count = function (st) { return offerRows.filter(function (r) { return r.status === st; }).length; };
     var stale = offers.filter(function (o) { return o.week === week && !offerRows.some(function (r) { return r.visitId === o.visit_id && r.personId === o.person_id; }); }).length;
-    return { cleaners: cleaners, conflicts: conflicts, open: conflicts.filter(function (c) { return !c.ok; }).length, days: dayKeys,
+    return { officeTeam: office.map(function (p) { return { id: p.id, name: p.name, role: p.role, jobberName: p.jobber_name || '' }; }), cleaners: cleaners, conflicts: conflicts, open: conflicts.filter(function (c) { return !c.ok; }).length, days: dayKeys,
       offers: { week: week, rows: offerRows, notUp: count(''), waiting: count('waiting'), accepted: count('accepted'), declined: count('declined'), conflict: count('conflict'), stale: stale },
       applicants: applicants.map(function (a) { return { id: a.id, name: a.name, phone: a.phone, email: a.email, source: a.source, stage: a.stage, phoneScore: a.phone_score, trialScore: a.trial_score, openDays: a.open_days, standardsSigned: a.standards_signed || '',
         checkinDate: a.checkin_date || '', checkinDone: !!a.checkin_done, notes: a.notes, created: a.created_at, checkinDue: a.stage === 'active' && !a.checkin_done && !!a.checkin_date && a.checkin_date <= today }; }) };
@@ -868,7 +872,8 @@
       ask(sb.from('jobber_visits').select('id,start_at,end_at,all_day,is_complete,client_name,assigned_names').gte('start_at', today0.toISOString()).lt('start_at', addDays(today0, 16).toISOString()).order('start_at').limit(1500), 'The schedule'),
       ask(sb.from('offers').select('visit_id,person_id,week,status,note,answered_at').gte('week', ymd(startOfWeek(now))).limit(2000), 'Job offers'),
       ask(sb.from('visit_overrides').select('visit_id,person_id,reason,by,at').gte('at', addDays(today0, -30).toISOString()).limit(1000), 'Schedule notes'),
-      ask(sb.from('applicants').select('*').order('created_at', { ascending: false }).limit(500), 'Hiring')];
+      ask(sb.from('applicants').select('*').order('created_at', { ascending: false }).limit(500), 'Hiring'),
+      ask(sb.rpc('team_office'), 'The office team')];
   }
   var TEAMFN = {
     saveCleaner: function (f) {
@@ -876,8 +881,10 @@
       if (!row.name) throw new Error('Type the cleaner\'s name.');
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(row.email)) throw new Error('Type the email they\'ll sign in with.');
       var go = f.id ? sb.from('people').update(row).eq('id', String(f.id)).eq('role', 'cleaner').select('id') : sb.from('people').insert(Object.assign({ role: 'cleaner' }, row)).select('id');
-      return go.then(function (r) { saved(r, 'That cleaner isn\'t on the list any more.', 'That email is already on the hub\'s list.'); }).then(fresh);
+      return go.then(function (r) { saved(r, 'That cleaner isn\'t on the list any more.', 'That email is already on the hub\'s list. If this is someone on the office team who also cleans, close this and use "Office team who clean" instead.'); }).then(fresh);
     },
+    /* Someone on the office team who also cleans: set the name Jobber uses for them, so their visits are counted. Blank takes them off. */
+    setOfficeJobber: function (personId, name) { return sb.rpc('set_jobber_name', { p_person: String(personId), p_name: clean(name, 120) }).then(function (r) { saved(r); }).then(fresh); },
     removeCleaner: function (id) { return sb.from('people').update({ active: false }).eq('id', String(id)).eq('role', 'cleaner').select('id').then(function (r) { saved(r, 'That cleaner isn\'t on the list any more.'); }).then(fresh); },
     /* Open-for-jobs days. The cleaner sets their own; the office can enter them for someone. */
     saveDays: function (personId, f) {
@@ -897,7 +904,7 @@
     putOffers: function () {
       return buildData().then(function (d) {
         var o = d.team.offers, rows = o.rows.filter(function (r) { return !r.status; }).map(function (r) { return { visit_id: r.visitId, person_id: r.personId, week: o.week }; });
-        var add = rows.length ? sb.from('offers').upsert(rows, { onConflict: 'visit_id,person_id', ignoreDuplicates: true }).select('visit_id').then(function (r) { saved(r); }) : Promise.resolve();
+        var add = rows.length ? sb.from('offers').upsert(rows, { onConflict: 'visit_id,person_id', ignoreDuplicates: true }).select('visit_id').then(function (r) { saved(r, '', ''); }) : Promise.resolve();
         return add.then(function () { return sb.from('offers').select('visit_id,person_id').eq('week', o.week).limit(2000); }).then(function (r) {
           var gone = (saved(r) || []).filter(function (x) { return !o.rows.some(function (y) { return y.visitId === x.visit_id && y.personId === x.person_id; }); });
           return Promise.all(gone.map(function (x) { return sb.from('offers').delete().eq('visit_id', x.visit_id).eq('person_id', x.person_id); }));
@@ -941,15 +948,134 @@
     });
   }
 
+  /* ---------- the bank link (SimpleFIN): a read-only daily feed of the checking account. Owner and bookkeeper only. ---------- */
+  function linkView(r) { var x = (saved(r) || [])[0]; return JSON.stringify(x ? { linked: true, accounts: x.accounts || [], picked: x.picked || [], since: x.since, lastTry: x.last_try, lastOk: x.last_ok, error: x.last_error || '', added: x.last_added, balance: x.balance == null ? null : num(x.balance), balanceAt: x.balance_at } : { linked: false }); }
+  var BANKLINK = {
+    getBankLink: function () { return sb.rpc('bank_link_status').then(linkView); },
+    linkBank: function (token) { token = String(token || '').replace(/\s+/g, ''); if (token.length < 40) throw new Error('Paste the whole setup token from SimpleFIN.'); return server('bank-link', { action: 'claim', token: token }, 'The link didn\'t go through. Try again.').then(BANKLINK.getBankLink); },
+    pickBankAccounts: function (ids) { return server('bank-link', { action: 'pick', accounts: ids }).then(function () { return server('bank-link', { action: 'sync' }).catch(function () {}); }).then(function () { TX = null; return BANKLINK.getBankLink(); }); },
+    syncBank: function () { return server('bank-link', { action: 'sync' }, 'The bank couldn\'t be checked just now.').then(function (r) { TX = null; return JSON.stringify(r); }); },
+    unlinkBank: function () { return server('bank-link', { action: 'unlink' }).then(BANKLINK.getBankLink); },
+  };
+
+  /* ---------- the money plan: review, what the business can pay, cash look-ahead, debts, jobs that run over, clients who stopped ---------- */
+  var PLAN_DEFAULT = { payRate: 25, taxPct: 15, payroll: null, balance: null, balanceAt: '' };
+  function planData(tx, set, debts, link, inv, ahead, past, entries, clients, pay, now) {
+    var S = spendData(tx, now), P = Object.assign({}, PLAN_DEFAULT, set || {}), mon = startOfWeek(now), today = ymd(now);
+    var full = S.months.filter(function (m) { return !m.partial; }), L = full[full.length - 1] || null, Lp = full[full.length - 2] || null;
+    var yr = S.ytd ? S.ytd.year : today.slice(0, 4), own = function (dir, g) { return round(tx.reduce(function (t, x) { return x.direction === dir && x.grp === g && x.date.slice(0, 4) === yr ? t + num(x.amount) : t; }, 0)); };
+    // payroll: the average week of cleaner pay over the last 8 full weeks the bank data covers
+    var endMon = S.through ? startOfWeek(new Date(S.through + 'T17:00:00Z')) : mon, weeks = [];
+    for (var w = 1; w <= 8; w++) { var a = ymd(addDays(endMon, -7 * w)), b = ymd(addDays(endMon, -7 * (w - 1))); weeks.push(tx.reduce(function (t, x) { return x.direction === 'out' && x.grp === 'Cleaner pay' && x.date >= a && x.date < b ? t + num(x.amount) : t; }, 0)); }
+    var payrollAvg = round(weeks.reduce(function (t, x) { return t + x; }, 0) / 8), payroll = P.payroll == null || P.payroll === '' ? payrollAvg : num(P.payroll);
+    var debtList = debts.map(function (d) { return { id: d.id, lender: d.lender, kind: d.kind, original: d.original == null ? null : num(d.original), balance: num(d.balance), payment: d.payment == null ? null : num(d.payment), every: d.payment_every, dueDay: d.due_day, notes: d.notes, updated: d.updated_at }; });
+    // 13 weeks: money expected in, money expected out, where the balance lands
+    var linked = link && link.balance != null, start = linked ? num(link.balance) : (P.balance == null || P.balance === '' ? null : num(P.balance)), bal = start, cal = [];
+    var onWay = LAST && LAST.cash && LAST.cash.bank ? num(LAST.cash.bank.onWay) : 0, pastDue = round(inv.filter(function (i) { return i.status === 'past_due'; }).reduce(function (t, i) { return t + num(i.balance); }, 0));
+    for (var i = 0; i < 13; i++) {
+      var ws = addDays(mon, 7 * i), we = addDays(mon, 7 * (i + 1)), a0 = ymd(ws), b0 = ymd(we), prevA = ymd(addDays(mon, 7 * (i - 1)));
+      var invIn = inv.filter(function (x) { if (x.status === 'past_due') return false; var d = x.due_date ? ymd(new Date(x.due_date)) : a0; return i === 0 ? d < b0 : (d >= a0 && d < b0); }).reduce(function (t, x) { return t + num(x.balance); }, 0);
+      var booked = i === 0 ? 0 : ahead.filter(function (v) { var d = ymd(new Date(v.start_at)); return d >= prevA && d < a0; }).reduce(function (t, v) { return t + num(v.price); }, 0);
+      var bills = 0, billNames = [];
+      for (var d = 0; d < 7; d++) { var dt = ymd(addDays(ws, d)), dom = +dt.slice(8), last = new Date(Date.UTC(+dt.slice(0, 4), +dt.slice(5, 7), 0)).getUTCDate();
+        S.recurring.forEach(function (r) { if (Math.min(r.day, last) === dom) { bills += r.usual; billNames.push(r.name); } });
+        debtList.forEach(function (x) { if (x.every === 'month' && x.payment && Math.min(parseInt(x.dueDay, 10) || 1, last) === dom) { bills += x.payment; billNames.push(x.lender); } }); }
+      debtList.forEach(function (x) { if (x.every === 'week' && x.payment) { bills += x.payment; billNames.push(x.lender); } });
+      var moneyIn = round((i === 0 ? onWay : 0) + invIn + booked), out = round(payroll + bills);
+      if (bal != null) bal = round(bal + moneyIn - out);
+      cal.push({ week: a0, 'in': moneyIn, parts: { onWay: i === 0 ? round(onWay) : 0, invoices: round(invIn), booked: round(booked) }, payroll: payroll, bills: round(bills), billNames: billNames, out: out, end: bal, flag: bal == null ? '' : bal < 0 ? 'bad' : bal < payroll ? 'warn' : '' });
+    }
+    // jobs that run over: hours on the clock times the pay rate, against 45% of the visit's price
+    var secs = {}; entries.forEach(function (e) { secs[e.id] = num(e.seconds); });
+    var jobs = {}; past.forEach(function (v) { var price = num(v.price), ids = v.time_entry_ids || []; if (!v.is_complete || price <= 0 || !ids.length) return;
+      var hrs = ids.reduce(function (t, id) { return t + (secs[id] || 0); }, 0) / 3600; if (hrs <= 0) return;
+      var k = (v.client_name || '') + '|' + (v.job_number || ''), j = jobs[k] = jobs[k] || { client: v.client_name || '', job: v.job_title || '', n: 0, price: 0, hours: 0 }; j.n++; j.price += price; j.hours += hrs; });
+    var over = Object.keys(jobs).map(function (k) { var j = jobs[k], cost = j.hours * P.payRate, pct = cost / j.price; return { client: j.client, job: j.job, visits: j.n, price: round(j.price / j.n), hours: Math.round(j.hours / j.n * 10) / 10, pct: Math.round(pct * 100), overMonth: round((cost - 0.45 * j.price) / 2) }; })
+      .filter(function (j) { return j.pct > 45 && j.overMonth > 0; }).sort(function (a, b) { return b.overMonth - a.overMonth; });
+    // regular clients who stopped: came on a rhythm, nothing in 60 days, nothing booked
+    var lost = clients.filter(function (c) { return !c.is_archived && c.every_days && c.every_days <= 35 && c.last_visit && !c.next_visit && now.getTime() - time(c.last_visit) > 60 * DAY && num(c.usual_price) > 0; })
+      .map(function (c) { return { id: c.id, name: c.name || c.company_name || 'Client', phone: c.phone || '', last: c.last_visit, often: often(c.every_days, c.visits_year), price: num(c.usual_price), month: round(num(c.usual_price) * 30 / c.every_days) }; }).sort(function (a, b) { return b.month - a.month; });
+    var lastMon = addDays(mon, -7), cashWeek = round(pay.reduce(function (t, p) { var x = time(p.entry_date); return x >= lastMon.getTime() && x < mon.getTime() ? t + (p.adjustment_type === 'REFUND' ? -1 : 1) * num(p.amount) : t; }, 0));
+    var afford = L && Lp ? round((L.left + Lp.left) / 2 * (1 - P.taxPct / 100)) : null, took = L && Lp ? round((L.ownerTake + Lp.ownerTake) / 2) : null;
+    var debtTotal = round(debtList.reduce(function (t, d) { return t + d.balance; }, 0)), w0 = cal[0], short = cal.filter(function (c) { return c.flag; })[0];
+    var planLine = LAST && LAST.plan ? LAST.plan.map(function (g) { return g.name + ' ' + g.done + ' of ' + g.total; }).join(', ') : '';
+    var note = ['Week of ' + shortDay(ymd(mon)), '', 'Came in last week: ' + usd(cashWeek) + ' from clients.', 'On the way to the bank: ' + usd(onWay) + '.', 'Open invoices due this week: ' + usd(w0.parts.invoices) + '.' + (pastDue ? ' Past due and not counted: ' + usd(pastDue) + '.' : ''),
+      '', 'Going out this week: about ' + usd(w0.out) + '.', '- Cleaner pay: about ' + usd(payroll) + (P.payroll == null || P.payroll === '' ? ' (the 8-week average)' : ''), w0.bills ? '- Bills: ' + usd(w0.bills) + ' (' + w0.billNames.join(', ') + ')' : '- No regular bills due.',
+      '', start == null ? 'The bank balance isn\'t in the hub yet, so I can\'t say where the week ends.' : 'Starting from ' + usd(start) + ', the week ends near ' + usd(w0.end) + '.',
+      short ? (short.flag === 'bad' ? 'Heads up: the week of ' + shortDay(short.week) + ' ends below zero (' + usd(short.end) + ').' : 'Heads up: the week of ' + shortDay(short.week) + ' ends with less than one week of cleaner pay (' + usd(short.end) + ').') : (start == null ? '' : 'No week in the next 13 dips below one week of cleaner pay.'),
+      L ? '' : null, L ? mName(L.m) + ': earned ' + usd(L.earned) + ', costs ' + usd(L.costs) + ', left over ' + usd(L.left) + '. Cleaner pay was ' + (L.cleanerPct == null ? 'n/a' : L.cleanerPct + '%') + ' of what came in (target: under 45%).' : null,
+      debtTotal ? 'Debts: ' + usd(debtTotal) + ' in all.' : null, planLine ? 'Plan items done: ' + planLine + '.' : null].filter(function (x) { return x != null; }).join('\n');
+    return { through: S.through || '', stale: S.staleDays || 0, numbers: P, payrollAvg: payrollAvg, linked: !!linked, start: start, startAt: linked ? link.balance_at : P.balanceAt, calendar: cal, pastDue: pastDue,
+      review: L ? { month: L.m, earned: L.earned, costs: L.costs, left: L.left, ownerTake: L.ownerTake, cleanerPct: L.cleanerPct, prev: Lp ? { month: Lp.m, earned: Lp.earned, costs: Lp.costs, left: Lp.left, ownerTake: Lp.ownerTake, cleanerPct: Lp.cleanerPct } : null } : null,
+      margin: S.months.slice(-4).map(function (m) { return { m: m.m, pct: m.cleanerPct, partial: m.partial }; }), afford: afford, took: took,
+      owner: { year: yr, out: own('out', 'Owner pay & transfers'), back: own('in', 'Owner money in'), irs: own('out', 'Taxes (IRS)') }, debts: debtList, debtTotal: debtTotal,
+      over: over.slice(0, 15), overTotal: round(over.reduce(function (t, j) { return t + j.overMonth; }, 0)), lost: lost.slice(0, 25), lostTotal: round(lost.reduce(function (t, c) { return t + c.month; }, 0)), lostCount: lost.length, note: note };
+  }
+  function pages(q) { var all = [], go = function (from) { return q().range(from, from + 999).then(function (r) { var rows = saved(r) || []; all = all.concat(rows); return rows.length === 1000 && from < 9000 ? go(from + 1000) : all; }); }; return go(0); }
+  function loadPlan() {
+    var now = new Date(), today0 = localMidnight(ymd(now)), iso = function (d) { return d.toISOString(); }, back = addDays(today0, -60);
+    return Promise.all([loadTx(), ask(sb.from('money_settings').select('value').eq('key', 'plan').limit(1), 'The plan\'s numbers'), ask(sb.from('debts').select('*').eq('active', true).order('balance', { ascending: false }).limit(200), 'Debts'), ask(sb.rpc('bank_link_status'), 'The bank link'),
+      ask(sb.from('jobber_invoices').select('status,balance,due_date').in('status', ['awaiting_payment', 'sent_not_due', 'past_due']).gt('balance', 0.005).limit(1000), 'Invoices'),
+      pages(function () { return sb.from('jobber_visits').select('start_at,price').gte('start_at', iso(today0)).lt('start_at', iso(addDays(today0, 92))).gt('price', 0).order('start_at'); }),
+      pages(function () { return sb.from('jobber_visits').select('client_name,job_number,job_title,price,is_complete,time_entry_ids').gte('start_at', iso(back)).lt('start_at', iso(today0)).order('start_at'); }),
+      pages(function () { return sb.from('jobber_time_entries').select('id,seconds').gte('start_at', iso(addDays(back, -1))).order('start_at'); }),
+      ask(sb.rpc('hub_clients'), 'Clients'),
+      ask(sb.from('jobber_payments').select('adjustment_type,amount,entry_date').in('adjustment_type', ['PAYMENT', 'DEPOSIT', 'REFUND']).gte('entry_date', iso(addDays(today0, -15))).limit(1000), 'Payments')])
+      .then(function (r) { return planData(r[0], (r[1][0] || {}).value, r[2], r[3][0] || null, r[4], r[5], r[6], r[7], r[8], r[9], now); });
+  }
+  /* Job timing: how long each job was scheduled for against how long people were actually on site, over the last 8 weeks. */
+  function jobHours() {
+    var now = new Date(), today0 = localMidnight(ymd(now)), from = addDays(today0, -56), iso = function (d) { return d.toISOString(); };
+    return Promise.all([pages(function () { return sb.from('jobber_visits').select('id,start_at,end_at,all_day,is_complete,client_name,job_number,job_title,job_web_uri,price,time_entry_ids').gte('start_at', iso(from)).lt('start_at', iso(now)).order('start_at'); }),
+      pages(function () { return sb.from('jobber_time_entries').select('id,start_at,end_at,seconds,ticking,user_name').gte('start_at', iso(addDays(from, -1))).order('start_at'); })]).then(function (r) {
+      var E = {}, skipped = 0, jobs = {}; r[1].forEach(function (e) { E[e.id] = e; });
+      r[0].forEach(function (v) {
+        if (!v.is_complete || v.all_day || !v.end_at) return;
+        var k = String(v.job_number || v.client_name), j = jobs[k] = jobs[k] || { num: v.job_number, client: v.client_name || '', title: v.job_title || '', url: v.job_web_uri || '', list: [], price: 0, labor: 0, crew: 0, visits: 0 };
+        j.visits++;
+        var es = (v.time_entry_ids || []).map(function (id) { return E[id]; }).filter(Boolean), good = es.filter(function (e) { return e.end_at && !e.ticking; }); skipped += es.length - good.length;
+        if (!good.length) return;
+        var a = Math.min.apply(null, good.map(function (e) { return time(e.start_at); })), b = Math.max.apply(null, good.map(function (e) { return time(e.end_at); })), who = {};
+        good.forEach(function (e) { who[e.user_name || '?'] = 1; j.labor += (num(e.seconds) || (time(e.end_at) - time(e.start_at)) / 1000) / 3600; });
+        var c = Object.keys(who).length; j.crew += c; j.price += num(v.price);
+        j.list.push({ d: ymd(new Date(v.start_at)), s: Math.round((time(v.end_at) - time(v.start_at)) / 36e3) / 100, o: Math.round((b - a) / 36e3) / 100, c: c });
+      });
+      var rows = [], noTime = 0;
+      Object.keys(jobs).forEach(function (k) { var j = jobs[k], n = j.list.length; if (!n) { noTime++; return; }
+        var sched = j.list.reduce(function (t, x) { return t + x.s; }, 0) / n, onsite = j.list.reduce(function (t, x) { return t + x.o; }, 0) / n, diff = Math.round((onsite - sched) * 60), off = sched ? Math.abs(onsite - sched) / sched : 0;
+        rows.push({ num: j.num, client: j.client, title: j.title, url: j.url, sched: Math.round(sched * 100) / 100, onsite: Math.round(onsite * 100) / 100, diffMin: diff, totalMin: Math.round(j.list.reduce(function (t, x) { return t + (x.o - x.s) * 60; }, 0)), logged: n,
+          labor: Math.round(j.labor / n * 10) / 10, crew: Math.round(j.crew / n * 10) / 10, rate: j.labor > 0 && j.price > 0 ? Math.round(j.price / j.labor) : 0, flag: Math.abs(diff) >= 15 && off >= 0.15 ? (diff > 0 ? 'Runs long' : 'Runs short') : '', list: j.list }); });
+      var long = rows.filter(function (x) { return x.flag === 'Runs long'; });
+      return { weeks: 8, rows: rows, jobs: rows.length, long: long.length, short: rows.filter(function (x) { return x.flag === 'Runs short'; }).length, longMin: long.reduce(function (t, x) { return t + x.totalMin; }, 0), noTime: noTime, skipped: skipped, target: 0, partial: false };
+    });
+  }
+  var PLANFN = {
+    getJobHours: function () { return jobHours().then(JSON.stringify); },
+    getPlan: function () { return loadPlan().then(JSON.stringify); },
+    savePlanNumbers: function (f) {
+      f = f || {}; var n = function (v, lo, hi, what, blank) { if (v === '' || v == null) { if (blank) return null; throw new Error(what + ' needs a number.'); } var x = Number(String(v).replace(/[$,%\s]/g, '')); if (isNaN(x) || x < lo || x > hi) throw new Error(what + ' should be between ' + lo + ' and ' + hi + '.'); return x; };
+      var v = { payRate: n(f.payRate, 10, 80, 'The pay rate'), taxPct: n(f.taxPct, 0, 50, 'The tax set-aside'), payroll: n(f.payroll, 0, 50000, 'Weekly cleaner pay', true), balance: n(f.balance, -100000, 1000000, 'The bank balance', true), balanceAt: f.balance === '' || f.balance == null ? '' : new Date().toISOString() };
+      return sb.from('money_settings').upsert({ key: 'plan', value: v, updated_by: ME && ME.id }, { onConflict: 'key' }).select('key').then(function (r) { saved(r); }).then(PLANFN.getPlan);
+    },
+    saveDebt: function (f) {
+      f = f || {}; var m = function (v, what, blank) { if (v === '' || v == null) { if (blank) return null; throw new Error(what + ' needs an amount.'); } var x = Math.round(Number(String(v).replace(/[$,\s]/g, '')) * 100) / 100; if (isNaN(x) || x < 0) throw new Error(what + ' should be a dollar amount.'); return x; };
+      var row = { lender: clean(f.lender, 120), kind: clean(f.kind, 60), original: m(f.original, 'The original amount', true), balance: m(f.balance, 'What\'s still owed'), payment: m(f.payment, 'The payment', true), payment_every: ['week', 'month', 'none'].indexOf(f.every) >= 0 ? f.every : 'month', due_day: clean(f.dueDay, 40), notes: clean(f.notes, 500) };
+      if (!row.lender) throw new Error('Say who it\'s owed to.');
+      if (f.remove) row = { active: false };
+      var go = f.id ? sb.from('debts').update(row).eq('id', String(f.id)).select('id') : sb.from('debts').insert(row).select('id');
+      return go.then(function (r) { saved(r, 'That debt isn\'t on the list any more.'); }).then(PLANFN.getPlan);
+    },
+  };
+
   /* The page calls these by name, as it did on the old hub. Anything not moved over yet says so plainly. */
-  var LATER = { importSupplies: 'Importing from the old sheet (already done)', submitExpense: 'Expenses', setExpenseStatus: 'Expenses', logReminder: 'Reminder notes', getJobHours: 'Job timing', installUpdate: 'Updates' };
+  var LATER = { importSupplies: 'Importing from the old sheet (already done)', submitExpense: 'Expenses', setExpenseStatus: 'Expenses', logReminder: 'Reminder notes', installUpdate: 'Updates' };
   window.HUBCALL = function (fn) {
     if (fn === 'getHubData' || fn === 'refreshNow') return buildData().then(function (d) { return JSON.stringify(d); }).catch(function (e) {
       if (e && e.code === 'not-on-list') { gate('nolist'); throw new Error('This email isn\'t on the hub\'s list.'); }
       if (/JWT|token|401|not authenticated/i.test(String(e && e.message))) { gate('email'); }
       throw e;
     });
-    var doer = SUPPLY[fn] || TODO[fn] || SPEND[fn] || CLIENT[fn] || NOTICE[fn] || ASSIST[fn] || PUSH[fn] || TEAMFN[fn];
+    var doer = SUPPLY[fn] || TODO[fn] || SPEND[fn] || CLIENT[fn] || NOTICE[fn] || ASSIST[fn] || PUSH[fn] || TEAMFN[fn] || BANKLINK[fn] || PLANFN[fn];
     if (doer) { try { return Promise.resolve(doer.apply(null, arguments[1] || [])); } catch (e) { return Promise.reject(e); } }
     return Promise.reject(new Error((LATER[fn] || 'That') + ' hasn\'t moved to the new hub yet. Use the old hub for it for now.'));
   };

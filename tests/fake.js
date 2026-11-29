@@ -58,6 +58,7 @@ window.HUBFAKE = (function () {
         add('out', d + '12', 'TRANSFER TO SAVINGS', 1500, 'Owner pay & transfers', 'Owner transfer', 'Owner', 'Owner');
         add('out', d + '15', 'CASH APP*SAM M 0' + m, 1000, 'Cleaner pay', 'Cash App payments'); add('out', d + '15', 'CASH APP*SAM M 1' + m, 1000, 'Cleaner pay', 'Cash App payments'); });
       add('out', '2026-10-20', 'MYSTERY VENDOR 123', 62.54, 'Unknown', 'Unknown charge', '', 'Ask the owner'); add('in', '2026-09-08', 'TRANSFER FROM SAVINGS', 300, 'Owner money in', 'Owner transfer in'); return out; })(),
+    officeJobber: {}, debts: [{ id: 'd1', lender: 'Made-up Capital', kind: 'Advance', original: 15000, balance: 9000, payment: 300, payment_every: 'week', due_day: '', notes: '', active: true, updated_at: at(-3) }], money_settings: [],
     bank_rules: [], person_prefs: [], push_subs: [], visit_overrides: [], applicants: [],
     people: [{ id: 'd', name: 'Jamie', email: 'jamie@example.com', phone: '555-0199', jobber_name: 'Alex Sample', role: 'cleaner', active: true, user_id: 'u1' }, { id: 'e', name: 'Robin', email: 'robin@example.com', phone: '', jobber_name: '', role: 'cleaner', active: true, user_id: null }],
     availability: [{ person_id: 'd', days: { mon: { from: '03:00', to: '23:00' }, tue: { from: '03:00', to: '23:00' }, wed: { from: '03:00', to: '23:00' }, thu: { from: '03:00', to: '23:00' }, fri: { from: '03:00', to: '23:00' }, sat: { from: '03:00', to: '23:00' } }, hours_wanted: 30, note: '' }],
@@ -103,6 +104,7 @@ window.HUBFAKE = (function () {
         if (tb === 'todo_notes') r = Object.assign({ id: 'note' + (++seq), at: new Date().toISOString() }, r);
         if (tb === 'people') { if (T.some(function (x) { return x.email === r.email; })) return { data: null, error: { code: '23505', message: 'duplicate key' } }; r = Object.assign({ id: 'pp' + (++seq), active: true, user_id: null }, r); }
         if (tb === 'unavailable' || tb === 'applicants') r = Object.assign({ id: tb.slice(0, 2) + (++seq), created_at: new Date().toISOString(), checkin_done: false, standards_signed: null, checkin_date: null }, r);
+        if (tb === 'debts') r = Object.assign({ id: 'debt' + (++seq), active: true, updated_at: new Date().toISOString() }, r);
         if (tb === 'offers') r = Object.assign({ status: 'waiting', note: '', answered_at: null }, r);
         var hit = op.t === 'upsert' ? T.filter(function (x) { return op.keys.every(function (k) { return x[k] === r[k]; }); })[0] : null;
         if (hit) { if (!op.ignore) Object.assign(hit, r); out.push(hit); } else { T.push(r); out.push(r); }
@@ -132,6 +134,9 @@ window.HUBFAKE = (function () {
       if (name === 'push_mark_current') { window.FAKE_MARKED = (window.FAKE_MARKED || 0) + 1; return ok(2); }
       if (name === 'whoami') return ok(role ? [{ id: myId(), name: role === 'manager' ? 'Riley' : role === 'owner' ? 'Morgan' : role === 'cleaner' ? 'Jamie' : 'Casey', role: role }] : []);
       if (name === 'my_jobs') return ok(role !== 'cleaner' ? [] : DB.jobber_visits.filter(function (x) { return x.assigned_names.indexOf('Alex Sample') >= 0 && Date.parse(x.start_at) > now - 2 * DAY; }).map(function (x) { return { id: x.id, start_at: x.start_at, end_at: x.end_at, all_day: false, is_complete: x.is_complete, client_name: x.client_name, title: x.job_title, street: x.street, city: x.city, instructions: 'Key under the mat', crew: x.assigned_names }; }));
+      if (name === 'bank_link_status') return ok(money() && DB.link ? [DB.link] : []);
+      if (name === 'team_office') return ok(staff() ? [{ id: 'a', name: 'Morgan', role: 'owner', jobber_name: DB.officeJobber.a || '' }, { id: 'b', name: 'Casey', role: 'bookkeeper', jobber_name: DB.officeJobber.b || '' }, { id: 'c', name: 'Riley', role: 'manager', jobber_name: DB.officeJobber.c || '' }] : []);
+      if (name === 'set_jobber_name') { DB.officeJobber[a.p_person] = a.p_name; return ok(null); }
       if (name === 'jobber_names') return ok(staff() ? people.map(function (n) { return { name: n }; }) : []);
       if (name === 'team_names') return ok(role ? [{ id: 'a', name: 'Morgan', role: 'owner' }, { id: 'b', name: 'Casey', role: 'bookkeeper' }, { id: 'c', name: 'Riley', role: 'manager' }] : []);
       if (name === 'hub_cash_months') { var out = [], d = new Date(); for (var i = 11; i >= 0; i--) { var m = new Date(d.getFullYear(), d.getMonth() - i, 15); out.push({ month: m.getFullYear() + '-' + ('0' + (m.getMonth() + 1)).slice(-2), total: staff() ? 9000 + ((i * 1371) % 4200) : 0 }); } return ok(out); }
@@ -145,6 +150,12 @@ window.HUBFAKE = (function () {
     },
     /* The assistant, faked: a question with "add" in it comes back as a suggested to-do; anything else gets a short answer. */
     functions: { invoke: function (name, o) {
+      if (name === 'bank-link') { var b = o.body;
+        if (!money()) return Promise.resolve({ data: null, error: { context: { json: function () { return Promise.resolve({ error: 'The bank link is for the owner and the bookkeeper.' }); } } } });
+        if (b.action === 'claim') { DB.link = { linked: true, accounts: [{ id: 'acc1', name: 'Business Checking', org: 'Made-up Credit Union', balance: 4200.5 }, { id: 'acc2', name: 'Savings', org: 'Made-up Credit Union', balance: 10 }], picked: [], since: '2026-11-16', last_ok: null, last_error: null, last_added: null, balance: null, balance_at: null }; return ok({ ok: true }); }
+        if (b.action === 'pick') { DB.link.picked = b.accounts; return ok({ ok: true }); }
+        if (b.action === 'sync') { DB.link.last_ok = new Date().toISOString(); DB.link.last_added = 2; DB.link.balance = 4200.5; DB.link.balance_at = DB.link.last_ok; return ok({ added: 2 }); }
+        if (b.action === 'unlink') { DB.link = null; return ok({ ok: true }); } }
       if (name === 'push') { if (o.body.action === 'key') return ok({ publicKey: 'BFakePublicKey' }); window.FAKE_TESTS = (window.FAKE_TESTS || 0) + 1; return ok({ devices: DB.push_subs.length, ok: DB.push_subs.length, gone: 0, failed: 0 }); }
       window.FAKE_ASKED = (window.FAKE_ASKED || 0) + 1;
       var m = o.body.messages, last = m[m.length - 1], text = typeof last.content === 'string' ? last.content : '';
