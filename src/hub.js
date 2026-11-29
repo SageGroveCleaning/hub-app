@@ -269,7 +269,7 @@
     else if (step === 'email') g.innerHTML = head + '<h2 class="gateh">Sign in</h2><p class="gatep">Type your email and we\'ll send you a 6-digit code. No password.</p>' +
       '<form id="gForm" novalidate><label class="tp-label" for="gEmail">Email</label><input class="tp-input" id="gEmail" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" value="' + esc(email) + '">' + err +
       '<div class="acts"><button type="submit" class="tp-btn tp-block" id="gGo">Send my code</button></div></form></div>';
-    else if (step === 'code') g.innerHTML = head + '<h2 class="gateh">Check your email</h2><p class="gatep">We sent an email to <b>' + esc(email) + '</b>. Type the 6-digit code from it here. If the email only has a link, tap the link instead. It can take a minute. Look in spam too.</p>' +
+    else if (step === 'code') g.innerHTML = head + '<h2 class="gateh">Check your email</h2><p class="gatep">We sent an email to <b>' + esc(email) + '</b>. Type the 6-digit code from it here. It can take a minute. Look in spam too.</p>' +
       '<form id="gForm" novalidate><label class="tp-label" for="gCode">Code</label><input class="tp-input gcode" id="gCode" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="000000">' + err +
       '<div class="acts"><button type="submit" class="tp-btn tp-block" id="gGo">Sign in</button></div>' +
       '<div class="gatelinks"><button type="button" id="gAgain">Send a new code</button><button type="button" id="gBack">Different email</button></div></form></div>';
