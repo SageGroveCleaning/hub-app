@@ -20,7 +20,8 @@ window.HUBFAKE = (function () {
     var id = 'v' + (++v), te = [];
     if (clocked) crew.forEach(function (name, ix) { var eid = 't' + id + ix; te.push(eid); var s = new Date(new Date(at(days, hour)).getTime() + (lateMin || 0) * 60000);
       entries.push({ id: eid, start_at: s.toISOString(), end_at: done ? new Date(s.getTime() + 2.5 * H).toISOString() : null, seconds: done ? 9000 : 0, approved: days < -2, ticking: !done, user_name: name, job_number: 300 + v }); });
-    visits.push({ id: id, title: '', start_at: at(days, hour), end_at: new Date(new Date(at(days, hour)).getTime() + 2.5 * H).toISOString(), all_day: false, is_complete: !!done, client_name: client, job_number: 300 + v, job_title: 'Recurring clean', job_web_uri: 'https://secure.getjobber.com/work_orders/' + (300 + v), assigned_names: crew, time_entry_ids: te });
+    visits.push({ id: id, title: '', start_at: at(days, hour), end_at: new Date(new Date(at(days, hour)).getTime() + 2.5 * H).toISOString(), all_day: false, is_complete: !!done, client_name: client, job_number: 300 + v, job_title: 'Recurring clean', job_web_uri: 'https://secure.getjobber.com/work_orders/' + (300 + v), assigned_names: crew, time_entry_ids: te,
+      client_id: { 'The Okafor Family': 'c4', 'Maple Street Dental': 'c5', 'Birch Hill Realty': 'c3' }[client], price: 150, street: '12 Sample Rd', city: 'Nashua', invoice_id: client === 'The Okafor Family' && days === -1 ? 'i2111' : null, invoice_number: client === 'The Okafor Family' && days === -1 ? '2111' : null });
   };
   for (var d = -9; d <= 7; d++) { if (((new Date(now + d * DAY)).getDay()) === 0) continue;
     addVisit(d, 9, 'The Okafor Family', [people[0]], d < 0, d < 0, d === -2 ? 25 : 0); addVisit(d, 12, 'Maple Street Dental', [people[1], people[2]], d < 0, d < 0 && d !== -3, 4);
@@ -109,6 +110,11 @@ window.HUBFAKE = (function () {
       if (name === 'whoami') return ok(role ? [{ id: myId(), name: role === 'manager' ? 'Riley' : role === 'owner' ? 'Morgan' : 'Casey', role: role }] : []);
       if (name === 'team_names') return ok(role ? [{ id: 'a', name: 'Morgan', role: 'owner' }, { id: 'b', name: 'Casey', role: 'bookkeeper' }, { id: 'c', name: 'Riley', role: 'manager' }] : []);
       if (name === 'hub_cash_months') { var out = [], d = new Date(); for (var i = 11; i >= 0; i--) { var m = new Date(d.getFullYear(), d.getMonth() - i, 15); out.push({ month: m.getFullYear() + '-' + ('0' + (m.getMonth() + 1)).slice(-2), total: staff() ? 9000 + ((i * 1371) % 4200) : 0 }); } return ok(out); }
+      if (name === 'hub_clients') return ok(staff() ? [
+        { id: 'c4', name: 'The Okafor Family', company_name: '', phone: '555-0104', email: 'okafor@example.com', is_lead: false, is_archived: false, web_uri: 'https://secure.getjobber.com/clients/4', street: '12 Sample Rd', city: 'Nashua', last_visit: at(-1, 9), last_crew: ['Alex Sample'], next_visit: at(1, 9), next_crew: ['Alex Sample'], usual_price: 150, every_days: 7, visits_year: 40, owes: 180, past_due: 0 },
+        { id: 'c1', name: 'Town Example Office', company_name: 'Town Example Office', phone: '555-0100', email: '', is_lead: false, is_archived: false, web_uri: '', street: '1 Main St', city: 'Sampleton', last_visit: at(-120, 9), last_crew: ['Sam Madeup'], next_visit: null, next_crew: null, usual_price: 320, every_days: 30, visits_year: 6, owes: 960, past_due: 960 },
+        { id: 'l1', name: 'Dana Newlead', company_name: '', phone: '', email: '', is_lead: true, is_archived: false, web_uri: '', street: null, city: null, last_visit: null, last_crew: null, next_visit: null, next_crew: null, usual_price: null, every_days: null, visits_year: 0, owes: 0, past_due: 0 },
+        { id: 'c9', name: 'Archived Co', company_name: '', phone: '', email: '', is_lead: false, is_archived: true, web_uri: '', street: null, city: null, last_visit: at(-300, 9), last_crew: [], next_visit: null, next_crew: null, usual_price: 100, every_days: null, visits_year: 1, owes: 0, past_due: 0 }] : []);
       if (name === 'jobber_sync_status') return ok(staff() ? [{ name: 'visits', last_copied: new Date(now - 4 * 60000).toISOString() }, { name: 'invoices', last_copied: new Date(now - 4 * 60000).toISOString() }] : []);
       return ok([]);
     },

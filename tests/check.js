@@ -52,7 +52,7 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
     if (w === 390) await s.page.screenshot({ path: path.join(shots, `home-${tag}.png`), fullPage: true });
     ok(/your (week|list)/i.test(home) && !!(await s.page.$('[data-todonote]')), 'to-do list with note buttons: ' + tag);
     ok(role === 'manager' ? !/plan progress/i.test(home) : /plan progress/i.test(home), 'plan progress only for owner and bookkeeper: ' + tag);
-    for (const tab of ['schedule', 'money', 'supplies', 'more']) {
+    for (const tab of ['schedule', 'money', 'clients', 'supplies', 'more']) {
       await s.page.click(`#nav [data-tab="${tab}"]`); await s.page.waitForTimeout(250);
       await noSideScroll(s.page, tab + ' ' + tag);
       const segs = await s.page.$$eval(`#tab-${tab} .seg button`, b => b.map(x => x.dataset.v || x.textContent));
@@ -154,6 +154,27 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
   ok(/bank line/i.test(await text(s.page, '#sheet')), 'tapping a category opens its bank lines'); await s.page.click('#sheet [data-banktx]'); await s.page.waitForTimeout(300);
   ok(!!(await s.page.$('#btForm')), 'tapping a bank line opens the sort form'); await s.page.screenshot({ path: path.join(shots, 'spending-sort.png') });
   ok(!s.errs.length, 'no page errors on Spending: ' + s.errs.join(' | ')); await s.ctx.close();
+
+  // 3d. clients
+  s = await open({ role: 'manager' });
+  const run3 = (fn, args) => s.page.evaluate(([f, a]) => window.HUBCALL(f, a).then(x => { try { return JSON.parse(x); } catch (e) { return x; } }, e => ({ err: e.message })), [fn, args]);
+  let cl = await run3('getClients', []);
+  ok(cl.length === 4 && cl.map(c => c.kind).sort().join() === 'active,archived,lead,past', 'clients: active, not lately, lead, archived are told apart');
+  const okf = cl.find(c => c.id === 'c4'); ok(okf.often === 'Weekly' && okf.price === 150 && okf.address === '12 Sample Rd, Nashua' && okf.lastCrew[0] === 'Alex Sample' && okf.owes === 180, 'a client row carries how often, usual price, address, last cleaner and what they owe');
+  let one = await run3('getClient', ['c4']);
+  ok(one.visits.length > 5 && one.visits.some(v => v.invoice === '2111' && v.invStatus === 'sent_not_due' && v.invBalance === 180) && one.visits.some(v => v.upcoming), 'a client\'s visits show cleaner, price and which invoice each went on');
+  const dd = await run3('getHubData', []); ok(dd.owed.awaiting.list.find(i => i.num === '2111').visits.length === 1 && dd.owed.awaiting.list.find(i => i.num === '2111').visits[0].crew[0] === 'Alex Sample', 'an open invoice says which clean it is for and who cleaned');
+  await s.page.click('#nav [data-tab="clients"]'); await s.page.waitForTimeout(600);
+  ok(/okafor/i.test(await text(s.page, '#clientList')) && !/town example/i.test(await text(s.page, '#clientList')), 'Clients opens on active clients');
+  await s.page.fill('#clientQ', 'town'); await s.page.waitForTimeout(150); ok(/town example/i.test(await text(s.page, '#clientList')) && !/okafor/i.test(await text(s.page, '#clientList')), 'search finds a client by name');
+  await s.page.fill('#clientQ', 'alex'); await s.page.waitForTimeout(150); ok(/okafor/i.test(await text(s.page, '#clientList')), 'search finds clients by cleaner');
+  await s.page.screenshot({ path: path.join(shots, 'clients.png'), fullPage: true });
+  await s.page.click('#clientList [data-clientid="c4"]'); await s.page.waitForTimeout(500);
+  const sh = await text(s.page, '#sheet'); ok(/past cleans/i.test(sh) && /coming up/i.test(sh) && /Invoice #2111/.test(sh) && /555-0104/.test(sh), 'client sheet: contact, coming up, past cleans with invoice numbers');
+  await s.page.screenshot({ path: path.join(shots, 'client-sheet.png') });
+  await s.page.click('#sheet [data-close]'); await s.page.click('#nav [data-tab="money"]'); await s.page.click('#tab-money .seg [data-v="owed"]'); await s.page.waitForTimeout(200);
+  ok(!s.errs.length, 'no page errors on Clients: ' + s.errs.join(' | ')); await s.ctx.close();
+  s = await open({ role: null }); const none = await s.page.evaluate(() => window.HUBCALL('getClients', []).then(JSON.parse)); ok(none.length === 0, 'someone not on the list gets no clients'); await s.ctx.close();
 
   // 4. not on the list, and a later call that isn't moved yet
   s = await open({ role: null }); await s.page.waitForTimeout(400);

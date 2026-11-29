@@ -7,7 +7,7 @@
     url: 'https://gshpvmuwjpgzmxjqiewp.supabase.co',
     key: 'sb_publishable_fVMD-KLmh2KqUX6t446dCQ_-SAspNaR',
     tz: 'America/New_York',
-    version: '2026.11.28.6',
+    version: '2026.11.28.7',
     graceMin: 10,
     showArrivals: true,  // first clock-in against the visit's start time. Information for the office, not a score sent to anyone.
   };
@@ -205,7 +205,9 @@
       return Promise.all([
         invIds.length ? ask(sb.from('jobber_invoices').select('id,subject,job_title,web_uri').in('id', invIds), 'Invoices') : [],
         clientIds.length ? ask(sb.from('jobber_clients').select('id,name,email,phone,web_uri').in('id', clientIds), 'Clients') : [],
+        open.concat(paidBal).length ? ask(sb.from('jobber_visits').select('invoice_id,start_at,assigned_names').in('invoice_id', open.concat(paidBal).map(function (i) { return i.id; }).slice(0, 200)).order('start_at').limit(1000), 'Visits') : [],
       ]).then(function (x) {
+        var served = {}; x[2].forEach(function (v) { (served[v.invoice_id] = served[v.invoice_id] || []).push(v); });
         var invInfo = {}; x[0].forEach(function (i) { invInfo[i.id] = i; });
         var recent = recentRows.map(function (p) { var i = invInfo[p.invoice_id] || {}, refund = p.adjustment_type === 'REFUND';
           return { date: p.entry_date, amount: (refund ? -1 : 1) * num(p.amount), refund: refund, method: method(p.record_type), jp: viaJobber(p.record_type),
@@ -215,7 +217,7 @@
         var last30 = pay.filter(function (p) { return time(p.entry_date) >= now.getTime() - 30 * DAY; }).reduce(function (s, p) { return s + (p.adjustment_type === 'REFUND' ? -1 : 1) * num(p.amount); }, 0);
         var mlist = months.map(function (m) { return { m: m.month, t: round(m.total) }; }), nM = mlist.length;
         var grp = function (rows, f) { return { n: rows.length, t: round(rows.reduce(function (s, x) { return s + num(x[f]); }, 0)) }; };
-        var invItem = function (i) { return { num: i.invoice_number, client: i.client_name, amount: num(i.balance) || num(i.total), due: i.due_date, issued: i.issued_date, created: i.created_at, url: i.web_uri || '',
+        var invItem = function (i) { var sv = served[i.id] || []; return { visits: sv.map(function (v) { return { day: ymd(new Date(v.start_at)), crew: (v.assigned_names || []).filter(String) }; }), num: i.invoice_number, client: i.client_name, amount: num(i.balance) || num(i.total), due: i.due_date, issued: i.issued_date, created: i.created_at, url: i.web_uri || '',
           daysLate: (i.status === 'past_due' && time(i.due_date)) ? Math.max(0, Math.floor((now.getTime() - time(i.due_date)) / DAY)) : null }; };
         var pastDue = open.filter(function (i) { return i.status === 'past_due'; }), awaiting = open.filter(function (i) { return i.status === 'awaiting_payment' || i.status === 'sent_not_due'; }), drafts = open.filter(function (i) { return i.status === 'draft'; });
         var live = jobs.filter(function (j) { return j.status !== 'archived'; }).map(function (j) { return { num: j.job_number, title: j.title, client: j.client_name, amount: num(j.done_uninvoiced_total), visits: num(j.done_uninvoiced_visits),
@@ -525,6 +527,45 @@
     },
   };
 
+  /* ---------- clients: everyone the business cleans for, with the facts people look up ---------- */
+  function often(days, visitsYear) {
+    if (!days) return visitsYear > 1 ? '' : visitsYear === 1 ? 'One visit this year' : '';
+    if (days >= 6 && days <= 8) return 'Weekly';
+    if (days >= 12 && days <= 16) return 'Every 2 weeks';
+    if (days >= 19 && days <= 23) return 'Every 3 weeks';
+    if (days >= 26 && days <= 33) return 'Monthly';
+    return days < 6 ? 'More than weekly' : 'About every ' + days + ' days';
+  }
+  var CLIENT = {
+    getClients: function () {
+      return sb.rpc('hub_clients').then(function (r) {
+        var now = Date.now();
+        return JSON.stringify((saved(r) || []).map(function (c) {
+          var last = time(c.last_visit), next = time(c.next_visit), active = !!next || (last && now - last < 90 * DAY);
+          return { id: c.id, name: c.name || c.company_name || 'Client', company: c.company_name && c.company_name !== c.name ? c.company_name : '', phone: c.phone || '', email: c.email || '', url: c.web_uri || '',
+            address: [c.street, c.city].filter(Boolean).join(', '), last: c.last_visit || '', lastCrew: (c.last_crew || []).filter(String), next: c.next_visit || '', nextCrew: (c.next_crew || []).filter(String),
+            price: c.usual_price == null ? null : num(c.usual_price), often: often(c.every_days, c.visits_year), visitsYear: c.visits_year || 0, owes: round(c.owes), pastDue: round(c.past_due),
+            kind: c.is_archived ? 'archived' : active ? 'active' : c.is_lead ? 'lead' : (last ? 'past' : 'none') };
+        }).sort(function (a, b) { return a.name.localeCompare(b.name); }));
+      });
+    },
+    /* One client's visits (newest first, with what's coming) and invoices. */
+    getClient: function (id) {
+      id = String(id);
+      return Promise.all([
+        sb.from('jobber_visits').select('id,start_at,end_at,all_day,is_complete,title,job_title,job_number,assigned_names,price,invoice_id,invoice_number,street,city,instructions').eq('client_id', id).order('start_at', { ascending: false }).limit(80),
+        sb.from('jobber_invoices').select('id,invoice_number,status,total,balance,issued_date,due_date,web_uri').eq('client_id', id).order('issued_date', { ascending: false }).limit(200),
+      ]).then(function (r) {
+        var visits = saved(r[0]) || [], inv = {}, now = Date.now(); (saved(r[1]) || []).forEach(function (i) { inv[i.id] = i; });
+        return JSON.stringify({
+          visits: visits.map(function (v) { var i = inv[v.invoice_id]; return { day: v.start_at, time: v.all_day ? '' : clock(new Date(v.start_at)), done: !!v.is_complete, upcoming: time(v.start_at) > now, what: v.title || v.job_title || '',
+            crew: (v.assigned_names || []).filter(String), price: num(v.price), invoice: v.invoice_number || '', invStatus: i ? i.status : '', invBalance: i ? num(i.balance) : 0, invUrl: i ? i.web_uri || '' : '', notes: v.instructions || '' }; }),
+          invoices: Object.keys(inv).map(function (k) { var i = inv[k]; return { num: i.invoice_number, status: i.status, total: num(i.total), balance: num(i.balance), issued: i.issued_date, due: i.due_date, url: i.web_uri || '' }; }).slice(0, 60),
+        });
+      });
+    },
+  };
+
   /* The page calls these by name, as it did on the old hub. Anything not moved over yet says so plainly. */
   var LATER = { importSupplies: 'Importing from the old sheet (already done)', submitExpense: 'Expenses', setExpenseStatus: 'Expenses', logReminder: 'Reminder notes', getJobHours: 'Job timing', installUpdate: 'Updates' };
   window.HUBCALL = function (fn) {
@@ -533,7 +574,7 @@
       if (/JWT|token|401|not authenticated/i.test(String(e && e.message))) { gate('email'); }
       throw e;
     });
-    var doer = SUPPLY[fn] || TODO[fn] || SPEND[fn];
+    var doer = SUPPLY[fn] || TODO[fn] || SPEND[fn] || CLIENT[fn];
     if (doer) { try { return Promise.resolve(doer.apply(null, arguments[1] || [])); } catch (e) { return Promise.reject(e); } }
     return Promise.reject(new Error((LATER[fn] || 'That') + ' hasn\'t moved to the new hub yet. Use the old hub for it for now.'));
   };

@@ -527,6 +527,7 @@ body.gated #app,body.gated>.nav{display:none}
     <section class="tab" id="tab-overview"></section>
     <section class="tab" id="tab-schedule"></section>
     <section class="tab" id="tab-money"></section>
+    <section class="tab" id="tab-clients"></section>
     <section class="tab" id="tab-supplies"></section>
     <section class="tab" id="tab-more"></section>
   </main>
@@ -675,7 +676,7 @@ body.gated #app,body.gated>.nav{display:none}
   var LEAFART = '<svg class="leafart" viewBox="-10 -100 300 130" aria-hidden="true"><!--__SPRIG__--></svg>';
 
   /* ---------- tabs ---------- */
-  var TABS = [['overview', 'Home', 'home'], ['schedule', 'Schedule', 'calendar'], ['money', 'Money', 'wallet'], ['supplies', 'Supplies', 'box'], ['more', 'More', 'more']];
+  var TABS = [['overview', 'Home', 'home'], ['schedule', 'Schedule', 'calendar'], ['money', 'Money', 'wallet'], ['clients', 'Clients', 'people'], ['supplies', 'Supplies', 'box'], ['more', 'More', 'more']];
   var tab = 'overview';
   var view = { schedule: sess.get('sg-sched') || 'visits', money: sess.get('sg-money') || 'history', more: sess.get('sg-more') || 'leads' };
   if (['todo', 'owed', 'expenses', 'history'].indexOf(view.money) < 0) view.money = 'history';   // older saved names
@@ -701,6 +702,7 @@ body.gated #app,body.gated>.nav{display:none}
     if (seg && view[name] !== undefined) { view[name] = seg; sess.set(VIEWKEY[name], seg); renderTab(name); }
     $$('[data-tab]').forEach(function (b) { var on = b.dataset.tab === name; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
     $$('section.tab').forEach(function (s) { s.classList.toggle('on', s.id === 'tab-' + name); });
+    if (name === 'clients' && D && !CLIENTS && !clientBusy) { clientErr = ''; renderClients(); }
     sess.set('sg-tab', name);
     window.scrollTo(0, 0);
   }
@@ -1029,7 +1031,13 @@ body.gated #app,body.gated>.nav{display:none}
 
   /* ---------- Money ---------- */
   function invRow(i) {
-    return row({ title: esc(i.client || 'Client'), sub: dots(['#' + esc(i.num), i.due ? 'due ' + fmtDate(i.due) : '', i.daysLate ? '<em class="badtxt" style="font-style:normal">' + plural(i.daysLate, 'day') + ' late</em>' : '']), right: amt(i.amount), href: i.url });
+    return row({ title: esc(i.client || 'Client'), sub: dots(['#' + esc(i.num), i.due ? 'due ' + fmtDate(i.due) : '', i.daysLate ? '<em class="badtxt" style="font-style:normal">' + plural(i.daysLate, 'day') + ' late</em>' : '']), sub2: servedText(i.visits), right: amt(i.amount), href: i.url });
+  }
+  /* "Cleaned Nov 12 by Alex" for an invoice's visits. */
+  function servedText(v) {
+    if (!v || !v.length) return '';
+    var crew = []; v.forEach(function (x) { (x.crew || []).forEach(function (n) { n = n.split(' ')[0]; if (crew.indexOf(n) < 0) crew.push(n); }); });
+    return 'Cleaned ' + (v.length > 3 ? fmtDate(v[0].day) + ' to ' + fmtDate(v[v.length - 1].day) + ' (' + v.length + ' visits)' : v.map(function (x) { return fmtDate(x.day); }).join(', ')) + (crew.length ? ' by ' + esc(crew.join(', ')) : '');
   }
   var chartSeq = 0;
   function barChart(rows, title) {
@@ -1385,6 +1393,63 @@ body.gated #app,body.gated>.nav{display:none}
     });
   }
 
+  /* ---------- Clients: everyone, with phone, address, price, last and next clean ---------- */
+  var CLIENTS = null, clientErr = '', clientBusy = false, clientQ = '', clientKind = 'active';
+  function loadClients() {
+    if (clientBusy) return; clientBusy = true; clientErr = '';
+    call('getClients').then(function (j) { CLIENTS = JSON.parse(j); }).catch(function (e) { clientErr = (e && e.message) || 'Clients didn\'t load.'; }).then(function () { clientBusy = false; renderClients(); });
+  }
+  function clientRows() {
+    var q = clientQ.trim().toLowerCase();
+    return CLIENTS.filter(function (c) {
+      if (q) return (c.name + ' ' + c.company + ' ' + c.address + ' ' + c.phone + ' ' + c.email + ' ' + c.lastCrew.join(' ')).toLowerCase().indexOf(q) >= 0;
+      return clientKind === 'all' ? c.kind !== 'archived' : clientKind === 'owes' ? c.owes > 0 : c.kind === clientKind;
+    });
+  }
+  function clientRow(c) {
+    var first = function (a) { return a.map(function (n) { return n.split(' ')[0]; }).join(', '); };
+    return row({ tile: tile(initial(c.name), c.pastDue ? 'tp-red' : c.kind === 'active' ? '' : 'tp-plain'), title: esc(c.name),
+      sub: dots([esc(c.address), c.phone ? esc(c.phone) : '']),
+      sub2: dots([c.last ? 'Last ' + fmtDate(c.last) + (c.lastCrew.length ? ' (' + esc(first(c.lastCrew)) + ')' : '') : '', c.next ? 'next ' + fmtDate(c.next) : '', esc(c.often)]),
+      right: '<span class="rt">' + (c.price ? amt(c.price) : '') + (c.owes ? pill('Owes ' + money(c.owes), c.pastDue ? 'bad' : 'warn') : '') + '</span>', attrs: 'data-clientid="' + esc(c.id) + '"' });
+  }
+  function drawClientList() {
+    var rows = clientRows(), box = $('#clientList'); if (!box) return;
+    box.innerHTML = list(rows, clientRow, { max: 40, empty: clientQ ? 'No client matches "' + clientQ + '".' : 'No clients here.' });
+    var n = $('#clientCount'); if (n) n.textContent = plural(rows.length, 'client');
+  }
+  function renderClients() {
+    var el = $('#tab-clients'); if (!el) return;
+    if (!CLIENTS) { el.innerHTML = '<div class="tp-overlap" style="height:1px"></div><div class="glass" style="margin-top:30px">' + (clientErr ? empty(clientErr, '<div><button type="button" class="tp-btn" data-clientretry>Try again</button></div>') : TP.loading('Loading clients…')) + '</div>'; if (!clientErr && tab === 'clients') loadClients(); return; }
+    var n = function (k) { return CLIENTS.filter(function (c) { return k === 'owes' ? c.owes > 0 : c.kind === k; }).length; };
+    el.innerHTML = '<div class="tp-overlap" style="height:1px"></div><div style="margin-top:30px"><input class="tp-input" id="clientQ" type="search" placeholder="Search name, address, phone or cleaner" value="' + esc(clientQ) + '" autocomplete="off"></div>' +
+      '<div class="chips" style="margin:12px 0 2px">' + [['active', 'Active', n('active')], ['past', 'Not lately', n('past')], ['lead', 'Leads', n('lead')], ['owes', 'Owes', n('owes')], ['all', 'All', CLIENTS.filter(function (c) { return c.kind !== 'archived'; }).length]]
+        .map(function (k) { return '<button type="button" class="chip' + (clientKind === k[0] && !clientQ ? ' on' : '') + '" data-clientkind="' + k[0] + '">' + k[1] + ' ' + k[2] + '</button>'; }).join('') + '</div>' +
+      '<div class="tp-sect"><span>Clients</span><span class="cnt" id="clientCount"></span></div><div class="glass" id="clientList"></div>' +
+      '<div class="note free">From Jobber, refreshed every 10 minutes. Price is the usual amount of the last few cleans. "Active" means a clean in the last 90 days or one coming up. Edit clients in Jobber.</div>';
+    drawClientList();
+    $('#clientQ').addEventListener('input', function () { clientQ = this.value; drawClientList(); $$('#tab-clients .chip').forEach(function (b) { b.classList.toggle('on', !clientQ && b.dataset.clientkind === clientKind); }); });
+  }
+  function openClientPage(id) {
+    var c = (CLIENTS || []).filter(function (x) { return x.id === id; })[0]; if (!c) return;
+    var head = TG.sheetHead(esc(c.name), dots([esc(c.often), c.price ? 'usually ' + money(c.price, true) : '', plural(c.visitsYear, 'clean') + ' in the last year'])) +
+      '<div style="margin-top:8px">' + (c.address ? '<div class="kv"><span>Address</span><b><a href="https://maps.apple.com/?q=' + encodeURIComponent(c.address) + '" target="_blank" rel="noopener">' + esc(c.address) + '</a></b></div>' : '') +
+      (c.phone ? '<div class="kv"><span>Phone</span><b><a href="tel:' + esc(c.phone.replace(/[^\d+]/g, '')) + '">' + esc(c.phone) + '</a></b></div>' : '') + (c.email ? '<div class="kv"><span>Email</span><b>' + esc(c.email) + '</b></div>' : '') +
+      (c.owes ? '<div class="kv"><span>Owes</span><b class="num' + (c.pastDue ? ' badtxt' : '') + '">' + money(c.owes, true) + (c.pastDue ? ' (' + money(c.pastDue, true) + ' past due)' : '') + '</b></div>' : '') + '</div>';
+    var foot = '<div class="acts">' + (c.url ? '<a class="tp-btn tp-ghost" href="' + esc(safeUrl(c.url)) + '" target="_blank" rel="noopener">Open in Jobber</a>' : '') + '<button type="button" class="tp-btn" data-close>Done</button></div>';
+    TG.sheet(head + TP.loading('Loading visits…') + foot);
+    call('getClient', [id]).then(function (j) {
+      var d = JSON.parse(j), up = d.visits.filter(function (v) { return v.upcoming; }).reverse(), past = d.visits.filter(function (v) { return !v.upcoming; });
+      var vrow = function (v) {
+        var inv = v.invoice ? 'Invoice #' + esc(v.invoice) + (v.invStatus === 'paid' ? ' paid' : v.invStatus === 'past_due' ? ' <em class="badtxt" style="font-style:normal">past due</em>' : v.invStatus === 'draft' ? ' (draft, not sent)' : v.invBalance ? ' owes ' + money(v.invBalance, true) : '') : (v.upcoming ? '' : v.done ? 'Not invoiced yet' : '');
+        return row({ title: esc(fmtLong(v.day)) + (v.time ? ' · ' + esc(v.time) : ''), sub: dots([v.crew.length ? esc(v.crew.join(', ')) : 'No one assigned', esc(v.what)]), sub2: inv,
+          right: '<span class="rt">' + (v.price ? amt(v.price) : '') + (v.upcoming ? '' : v.done ? pill('Done', 'ok') : pill('Not marked done', 'warn')) + '</span>', href: v.invUrl || '' });
+      };
+      TG.sheet(head + (up.length ? '<div class="tp-sect" style="margin-top:16px"><span>Coming up</span><span class="cnt">' + up.length + '</span></div><div class="glass" style="box-shadow:none">' + list(up, vrow, { max: 4 }) + '</div>' : '') +
+        '<div class="tp-sect" style="margin-top:16px"><span>Past cleans</span><span class="cnt">' + past.length + (d.visits.length >= 80 ? '+' : '') + '</span></div><div class="glass" style="box-shadow:none">' + list(past, vrow, { max: 8, empty: 'No past cleans in the hub\'s copy.' }) + '</div>' + foot);
+    }).catch(function (e) { TG.sheet(head + empty((e && e.message) || 'Visits didn\'t load.') + foot); });
+  }
+
   /* ---------- Leads ---------- */
   function leadsView() {
     var q = D.inquiries, fresh = q.requests.filter(isNewReq).length;
@@ -1655,7 +1720,7 @@ body.gated #app,body.gated>.nav{display:none}
     setBadge('more', D.inquiries.requests.filter(isNewReq).length);
     setBadge('supplies', D.supplies.low);
     setBadge('money', D.me.bookkeeper ? D.expenses.inbox.length : 0);
-    renderOverview(); renderSchedule(); renderMoney(); renderSupplies(); renderMore(); wireUpdate();
+    renderOverview(); renderSchedule(); renderMoney(); renderClients(); renderSupplies(); renderMore(); wireUpdate();
     if (D.note) { TG.toast(D.note); D.note = ''; }
     if (D.version && PAGE_VERSION.indexOf('__') < 0 && D.version !== PAGE_VERSION && !$('.updbar')) {
       var a = document.createElement('a'); a.className = 'updbar'; a.target = '_top'; a.href = safeUrl(D.url);
@@ -1670,6 +1735,9 @@ body.gated #app,body.gated>.nav{display:none}
     if (!t.closest) return;
     var tb = t.closest('[data-tab]'); if (tb) { goTab(tb.dataset.tab); return; }
     var tn = t.closest('[data-todonote]'); if (tn) { openTodoNotes(tn.dataset.todonote); return; }
+    var ci = t.closest('[data-clientid]'); if (ci) { openClientPage(ci.dataset.clientid); return; }
+    var ck = t.closest('[data-clientkind]'); if (ck) { clientKind = ck.dataset.clientkind; clientQ = ''; renderClients(); return; }
+    if (t.closest('[data-clientretry]')) { clientErr = ''; loadClients(); return; }
     var br = t.closest('[data-bankrows]'); if (br) { openBankRows(JSON.parse(br.dataset.bankrows)); return; }
     var bt = t.closest('[data-banktx]'); if (bt && !t.closest('input')) { openBankTx(bt.dataset.banktx); return; }
     if (t.closest('[data-spendretry]')) { spendErr = ''; renderMoney(); return; }
@@ -1740,7 +1808,7 @@ body.gated #app,body.gated>.nav{display:none}
   function refresh() {
     var b = $('#refreshBtn'); if (b.classList.contains('spin')) return;
     b.classList.add('spin'); $('#updated').innerHTML = '<span class="syncdot busy"></span><span>Getting the latest…</span>';
-    SPEND = null;
+    SPEND = null; CLIENTS = null;
     load('refreshNow').then(function (d) { if (!d.note) TG.toast('Up to date'); })
       .catch(function (err) { $('#updated').innerHTML = '<span class="syncdot bad"></span><span>Refresh didn\'t finish: ' + esc((err && err.message) || 'unknown error') + '</span>'; })
       .then(function () { b.classList.remove('spin'); });
