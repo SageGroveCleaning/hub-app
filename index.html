@@ -551,11 +551,11 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
 <div id="gate" hidden></div>
 
 <script src="vendor/supabase.js"></script>
-<script src="hub.js?v=2026.11.28.8"></script>
+<script src="hub.js?v=2026.11.28.9"></script>
 <script>
 (function () {
   'use strict';
-  var PAGE_VERSION = '2026.11.28.8';
+  var PAGE_VERSION = '2026.11.28.9';
   var D = null;
 
   /* ---------- small helpers ---------- */
@@ -924,6 +924,32 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       load('removeTodo', [x.id]).then(function () { TG.closeSheet(); TG.toast('Removed'); }).catch(function (err) { fail((err && err.message) || 'That didn\'t remove.'); });
     });
     if (!x) setTimeout(function () { var f = $('#tdTitle'); if (f) f.focus(); }, 80);
+  }
+
+  /* ---------- load the bank's monthly file ---------- */
+  function openBankLoad(found, err) {
+    var f = found, line = function (a, b) { return '<div class="tp-row static" style="padding:9px 0"><span class="tp-t"><b>' + a + '</b></span><span class="amt num">' + b + '</span></div>'; };
+    TG.sheet(TG.sheetHead('Load a bank file', 'Download the checking account\'s CSV from the bank, then pick it here. Lines that are already in are skipped, so overlapping dates are fine.') +
+      '<label class="tp-label" for="bfFile">Bank file (.csv)</label><input class="tp-input" id="bfFile" type="file" accept=".csv,text/csv">' +
+      (f ? '<div style="margin-top:12px">' + line('New lines to add', f.fresh) + (f.fresh ? line('Dates', esc(fmtDate(f.from)) + ' to ' + esc(fmtDate(f.to))) + line('Money out', money(f.out, true)) + line('Money in', money(f['in'], true)) : '') +
+        line('Already in the hub', f.already) + (f.same ? line('Look the same as lines already in (left out)', f.same) : '') + (f.pending ? line('Still pending at the bank (left out)', f.pending) : '') + (f.bad ? line('Lines that couldn\'t be read', f.bad) : '') +
+        (f.fresh ? line('Sorted by your saved rules', f.fresh - f.unknown) + line('Need sorting by hand', f.unknown) : '') + '</div>' +
+        (f.unknownSample.length ? '<p class="muted small" style="margin:10px 0 0">To sort after loading: ' + f.unknownSample.map(function (x) { return esc(x.desc) + ' (' + money(x.amount, true) + ')'; }).join(', ') + (f.unknown > f.unknownSample.length ? ', and ' + (f.unknown - f.unknownSample.length) + ' more' : '') + '.</p>' : '') : '') +
+      '<div class="tp-err" id="bfErr" role="alert"' + (err ? '' : ' hidden') + '>' + esc(err || '') + '</div>' +
+      '<div class="acts">' + (f && f.fresh ? '<button type="button" class="tp-btn" id="bfAdd">Add ' + plural(f.fresh, 'line') + '</button>' : '') + '<button type="button" class="tp-btn tp-ghost" data-close>' + (f && !f.fresh ? 'Done' : 'Cancel') + '</button></div>');
+    $('#bfFile').addEventListener('change', function () {
+      var file = this.files[0]; if (!file) return;
+      if (file.size > 5 * 1024 * 1024) return openBankLoad(null, 'That file is over 5 MB. A month of bank lines is far smaller. Check it\'s the right file.');
+      var fr = new FileReader();
+      fr.onload = function () { call('readBankFile', [String(fr.result)]).then(function (j) { openBankLoad(JSON.parse(j)); }).catch(function (e) { openBankLoad(null, (e && e.message) || 'That file couldn\'t be read.'); }); };
+      fr.onerror = function () { openBankLoad(null, 'That file couldn\'t be read.'); };
+      fr.readAsText(file);
+    });
+    if ($('#bfAdd')) $('#bfAdd').addEventListener('click', function () {
+      this.disabled = true; this.innerHTML = '<span class="tp-mk tp-sm tp-white"></span>';
+      call('addBankFile', []).then(function (j) { SPEND = JSON.parse(j); TG.closeSheet(); renderMoney(); TG.toast(plural(SPEND.added, 'bank line') + ' added' + (SPEND.toSortCount ? '. ' + SPEND.toSortCount + ' to sort.' : '')); })
+        .catch(function (e) { openBankLoad(f, (e && e.message) || 'The lines didn\'t save. Try again.'); });
+    });
   }
 
   /* ---------- notices (the bell) ---------- */
@@ -1519,9 +1545,9 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
   }
   function spendingView() {
     if (!SPEND) { if (!spendErr) loadSpend(); return '<div class="glass">' + (spendErr ? empty(spendErr, '<div><button type="button" class="tp-btn" data-spendretry>Try again</button></div>') : TP.loading('Adding up the bank…')) + '</div>'; }
-    var s = SPEND; if (s.empty) return '<div class="glass">' + empty('No bank data yet.') + '</div>';
+    var s = SPEND; if (s.empty) return '<div class="glass">' + empty('No bank data yet.', D.me.owner || D.me.bookkeeper ? '<div><button type="button" class="tp-btn" data-bankload>Load a bank file</button></div>' : '') + '</div>';
     var y = s.ytd, T = { good: ['check', 'tp-green'], warn: ['warn', 'tp-amber'], bad: ['warn', 'tp-red'], info: ['dollar', 'tp-plain'] };
-    var html = sect('What stands out', '', 'Bank data through ' + esc(fmtDate(s.through))) + '<div class="glass">' +
+    var html = sect('What stands out', '<button type="button" data-bankload>Load a bank file</button>', 'Bank data through ' + esc(fmtDate(s.through))) + '<div class="glass">' +
       s.insights.map(function (i) { var t = T[i.tone] || T.info; return row({ tile: tile(t[0], t[1]), title: esc(i.title), below: esc(i.text), attrs: i.category ? bankAttr({ dir: 'out', grp: i.grp, category: i.category, month: s.month }) : '' }); }).join('') + '</div>';
     html += '<div class="tp-stats" style="margin-top:14px">' + stat('Earned, ' + esc(y.year), money(y.earned), 'Jobber payouts and deposits') + stat('Business costs', money(y.costs), y.cleanerPct != null ? 'Cleaner pay is ' + y.cleanerPct + '% of earned' : '') +
       stat('Left over', money(y.left), 'Earned minus business costs') + stat('Owner took', money(y.ownerTake), 'Transfers out minus money put in') + '</div>';
@@ -1935,6 +1961,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     var br = t.closest('[data-bankrows]'); if (br) { openBankRows(JSON.parse(br.dataset.bankrows)); return; }
     var bt = t.closest('[data-banktx]'); if (bt && !t.closest('input')) { openBankTx(bt.dataset.banktx); return; }
     if (t.closest('[data-spendretry]')) { spendErr = ''; renderMoney(); return; }
+    if (t.closest('[data-bankload]')) { openBankLoad(); return; }
     if (t.closest('[data-addexp]')) { openExpense(); return; }
     var en = t.closest('[data-entered]');
     if (en) {

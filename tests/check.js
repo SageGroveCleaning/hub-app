@@ -201,6 +201,24 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
   sp = await run2('nameBankTx', [rows.rows.slice(0, 2).map(x => x.id), 'Sam M']); ok(sp.noName.n === 8, 'naming two cleaner payments');
   rows = await run2('getBankRows', [{ noName: 1 }]);
   sp = await run2('sortBankTx', [rows.rows[0].id, { grp: 'Cleaner pay', category: 'Cash App payments', paidTo: 'Sam M', type: 'Business', same: true, contains: 'CASH APP*SAM' }]); ok(sp.also === 7 && sp.noName.n === 0, 'one answer applied to every line like it');
+  // loading the bank's file: made-up lines, one of them already in under another reference, one pending
+  const hex = async id => 'b' + require('crypto').createHash('sha256').update(id).digest('hex').slice(0, 12);
+  await s.page.evaluate(async (id) => { await window.HUBFAKE.from('bank_tx').insert({ id: id, direction: 'out', date: '2026-11-18', description: 'OLD LINE', amount: 5, grp: 'Supplies', category: 'Cleaning products', type: 'Business', paid_to: '', notes: '', sorted_at: null }); await window.HUBFAKE.from('bank_rules').insert({ applies: 'out', contains: 'sudsy supply', grp: 'Supplies', category: 'Cleaning products', type: 'Business', paid_to: 'Sudsy Supply', sort: 10 }); }, await hex('TXN-OLD-1'));
+  const file = ['"DATE","TRANSACTION TYPE","DESCRIPTION","AMOUNT","ID","MEMO","CURRENT BALANCE","STATUS"',
+    '"11/18/2026","DEBIT","OLD LINE","-$5.00","TXN-OLD-1","","$100.00","Posted"',
+    '"11/20/2026","DEBIT","DB DEBIT - 11-20-2026,   SUDSY SUPPLY CO #44,AUTH# 123456 DEBIT CARD DEBIT","-$1,083.50","TXN-NEW-1","for the Amory job","$90.00","Posted"',
+    '"11/21/2026","CREDIT","ELECTRONIC DEPOSIT - JOBBER, INC. TRANSFER","$193.59","TXN-NEW-2","","$95.00","Posted"',
+    '"11/21/2026","DEBIT","WITHDRAWAL POS 1121 0932 884411 CORNER HARDWARE","-$12.00","TXN-NEW-3","","$94.00","Posted"',
+    '"11/15/2026","DEBIT","CASH APP*SAM M 011","-$1,000.00","TXN-OTHER-REF","","$93.00","Posted"',
+    '"11/22/2026","DEBIT","COFFEE","-$4.00","TXN-NEW-4","","$92.00","Pending"', ''].join('\r\n');
+  let bf = await run2('readBankFile', [file]);
+  ok(bf.inFile === 5 && bf.fresh === 3 && bf.already === 1 && bf.same === 1 && bf.pending === 1 && bf.unknown === 2 && bf.from === '2026-11-20' && bf.to === '2026-11-21' && bf.out === 1095.5 && bf.in === 193.59, 'a bank file is read: 3 new, 1 already in by reference, 1 that looks the same as a line already in, 1 pending left out');
+  bf = await run2('readBankFile', ['name,amount\nx,1']); ok(/doesn.t look like the bank/.test(bf.err), 'a file that is not the bank\'s is refused');
+  await run2('readBankFile', [file]); sp = await run2('addBankFile', []);
+  rows = await run2('getBankRows', [{ q: 'sudsy supply co #44' }]);
+  ok(sp.added === 3 && sp.through === '2026-11-21' && rows.n === 1 && rows.rows[0].desc === 'SUDSY SUPPLY CO #44' && rows.rows[0].amount === 1083.5 && rows.rows[0].grp === 'Supplies' && rows.rows[0].paidTo === 'Sudsy Supply' && rows.rows[0].notes === 'for the Amory job', 'new lines are saved, tidied, sorted by the saved rule, with the memo as a note');
+  rows = await run2('getBankRows', [{ q: 'corner hardware' }]); ok(rows.rows[0].desc === 'CORNER HARDWARE' && rows.rows[0].grp === 'Unknown' && sp.toSortCount === 2, 'lines no rule covers land in "to sort"');
+  bf = await run2('readBankFile', [file]); ok(bf.fresh === 0 && bf.already === 4, 'loading the same file again adds nothing');
   await s.page.reload(); await s.page.waitForTimeout(800); await s.page.click('#nav [data-tab="money"]'); await s.page.click('#tab-money .seg [data-v="spending"]'); await s.page.waitForTimeout(700);
   const spt = await text(s.page, '#tab-money'); ok(/what stands out/i.test(spt) && /where the money went/i.test(spt) && /regular bills/i.test(spt) && /month by month/i.test(spt), 'Spending page shows insights, months, groups and regular bills');
   await s.page.screenshot({ path: path.join(shots, 'spending.png'), fullPage: true }); await noSideScroll(s.page, 'spending');

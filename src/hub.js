@@ -562,6 +562,29 @@
   function plur(n, w) { return n + ' ' + w + (n === 1 ? '' : 's'); }
   function txView(t) { return { id: t.id, dir: t.direction, date: t.date, desc: t.description, amount: num(t.amount), grp: t.grp, category: t.category, type: t.type, paidTo: t.paid_to, notes: t.notes, byHand: !!t.sorted_at }; }
   function guessKey(desc) { return String(desc || '').replace(/\s+/g, ' ').trim().split(' ').filter(function (w) { return !/^[\d#*\/.-]+$/.test(w); }).slice(0, 3).join(' ').slice(0, 60); }
+  var BANKFILE = null;
+  /* A CSV file as rows of cells. Handles quotes, commas and line breaks inside quotes. */
+  function csv(text) {
+    var rows = [], row = [], cell = '', q = false, i, ch;
+    text = text.replace(/^\uFEFF/, '');
+    for (i = 0; i < text.length; i++) {
+      ch = text[i];
+      if (q) { if (ch === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += ch; }
+      else if (ch === '"') q = true;
+      else if (ch === ',') { row.push(cell); cell = ''; }
+      else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cell); cell = ''; if (row.length > 1 || row[0] !== '') rows.push(row); row = []; }
+      else cell += ch;
+    }
+    row.push(cell); if (row.length > 1 || row[0] !== '') rows.push(row);
+    return rows;
+  }
+  /* The same short reference the first load used, so a line that is already in is never added twice. */
+  function bankRef(id) { return crypto.subtle.digest('SHA-256', new TextEncoder().encode(id)).then(function (buf) { return 'b' + Array.prototype.map.call(new Uint8Array(buf).slice(0, 6), function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); }); }
+  /* Strip the bank's boilerplate off a description. */
+  function tidyBank(d) {
+    return d.replace(/^DB (DEBIT|CRDT) - \d{1,2}-\d{1,2}-\d{4}, /i, '').replace(/,\s*AUTH# \d+ DEBIT CARD (DEBIT|CREDIT)$/i, '').replace(/^WITHDRAWAL POS \d{4} \d{4} \d+ /i, '')
+      .replace(/^ELECTRONIC WITHDRAWAL /i, '').replace(/^ELECTRONIC DEPOSIT - /i, '').trim();
+  }
   var SPEND = {
     getSpend: function () { return loadTx().then(function (tx) { return JSON.stringify(spendData(tx, new Date())); }); },
     /* The bank lines behind a number: f = { dir, grp, category, month, noName, q }. Newest first, 300 at most. */
@@ -588,6 +611,50 @@
         return sb.from('bank_rules').insert({ applies: me.direction, contains: contains, grp: patch.grp, category: patch.category, type: patch.type, paid_to: patch.paid_to, sort: 5 }).then(function (x) { saved(x);
           return like.length ? sb.from('bank_tx').update({ grp: patch.grp, category: patch.category, type: patch.type, paid_to: patch.paid_to }).in('id', like).select('id').then(function (y) { saved(y); }) : null; });
       }).then(loadTx).then(function (tx) { var d = spendData(tx, new Date()); d.also = also; return JSON.stringify(d); });
+    },
+    /* Read a bank file (the CSV the bank lets you download) in the browser. Nothing is saved yet: this returns what would be added. */
+    readBankFile: function (text) {
+      var rows = csv(String(text || '')), head = (rows.shift() || []).map(function (h) { return String(h).trim().toUpperCase(); });
+      var at = function (name) { return head.indexOf(name); }, c = { date: at('DATE'), kind: at('TRANSACTION TYPE'), desc: at('DESCRIPTION'), amount: at('AMOUNT'), id: at('ID'), memo: at('MEMO'), status: at('STATUS') };
+      if (c.date < 0 || c.desc < 0 || c.amount < 0 || c.id < 0) throw new Error('That doesn\'t look like the bank\'s file. It needs the columns DATE, DESCRIPTION, AMOUNT and ID.');
+      var parsed = [], pending = 0, bad = 0;
+      rows.forEach(function (r) {
+        if (r.length < 4 || !String(r[c.id] || '').trim()) return;
+        if (c.status >= 0 && /pend/i.test(r[c.status])) { pending++; return; }
+        var m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(String(r[c.date]).trim()), raw = String(r[c.amount]).trim(), n = Number(raw.replace(/[$,\s()]/g, ''));
+        if (!m || isNaN(n) || !n) { bad++; return; }
+        var kind = c.kind >= 0 ? String(r[c.kind]).trim().toUpperCase() : '', dir = kind === 'DEBIT' ? 'out' : kind === 'CREDIT' ? 'in' : (n < 0 || /^\(/.test(raw)) ? 'out' : 'in';
+        parsed.push({ ref: String(r[c.id]).trim(), direction: dir, date: m[3] + '-' + ('0' + m[1]).slice(-2) + '-' + ('0' + m[2]).slice(-2), raw: String(r[c.desc]).replace(/\s+/g, ' ').trim(), amount: Math.abs(n), memo: c.memo >= 0 ? clean(r[c.memo], 300) : '' });
+      });
+      if (!parsed.length) throw new Error(pending ? 'Every line in that file is still pending at the bank. Download it again in a few days.' : 'No bank lines were found in that file.');
+      return Promise.all([Promise.all(parsed.map(function (x) { return bankRef(x.ref); })), loadTx()]).then(function (r) {   // always a fresh read: another device may have added lines
+        var have = {}, seen = {}, fresh = [], inFile = {}, twin = {}, same = 0; r[1].forEach(function (t) { have[t.id] = 1; }); r[0].forEach(function (id) { inFile[id] = 1; });
+        // A second guard against adding a line twice: a line already in (same day, direction, amount and text) that this file's references don't account for.
+        var key = function (t) { return [t.date, t.direction, Number(t.amount).toFixed(2), String(t.description).toUpperCase()].join('|'); };
+        r[1].forEach(function (t) { if (!inFile[t.id]) twin[key(t)] = (twin[key(t)] || 0) + 1; });
+        var rules = RULES.slice().sort(function (a, b) { return a.sort - b.sort; }), stamp = 'Bank file loaded ' + new Intl.DateTimeFormat('en-US', { timeZone: CFG.tz, month: 'short', day: 'numeric', year: 'numeric' }).format(new Date());
+        parsed.forEach(function (x, i) {
+          var id = r[0][i]; if (have[id] || seen[id]) return; seen[id] = 1;
+          var up = x.raw.toUpperCase(), rule = rules.filter(function (q) { return q.applies === x.direction && q.contains && up.indexOf(String(q.contains).toUpperCase()) >= 0; })[0];
+          var k = key({ date: x.date, direction: x.direction, amount: x.amount, description: tidyBank(x.raw).slice(0, 300) }); if (twin[k]) { twin[k]--; same++; return; }
+          fresh.push({ id: id, direction: x.direction, date: x.date, description: tidyBank(x.raw).slice(0, 300), amount: x.amount, grp: rule ? rule.grp : 'Unknown', category: rule ? rule.category : (x.direction === 'out' ? 'Unknown charge' : 'Unknown deposit'),
+            type: rule ? rule.type || '' : 'Ask the owner', paid_to: rule ? rule.paid_to || '' : '', notes: x.memo, source: stamp });
+        });
+        BANKFILE = fresh;
+        var unknown = fresh.filter(function (x) { return x.grp === 'Unknown'; }), dates = fresh.map(function (x) { return x.date; }).sort(), tot = function (d) { return round(fresh.reduce(function (s, x) { return x.direction === d ? s + x.amount : s; }, 0)); };
+        return JSON.stringify({ inFile: parsed.length, fresh: fresh.length, already: parsed.length - fresh.length - same, same: same, pending: pending, bad: bad, unknown: unknown.length, from: dates[0] || '', to: dates[dates.length - 1] || '', out: tot('out'), 'in': tot('in'),
+          unknownSample: unknown.slice(0, 6).map(function (x) { return { date: x.date, desc: x.description, amount: x.amount, dir: x.direction }; }) });
+      });
+    },
+    /* Save the lines readBankFile found. Lines already in are never touched. */
+    addBankFile: function () {
+      var rows = BANKFILE || []; if (!rows.length) throw new Error('Pick the bank file first.');
+      var i = 0, step = function () {
+        if (i >= rows.length) return null;
+        var part = rows.slice(i, i + 200); i += 200;
+        return sb.from('bank_tx').upsert(part, { onConflict: 'id', ignoreDuplicates: true }).select('id').then(function (r) { saved(r); return step(); });
+      };
+      return Promise.resolve(step()).then(function () { var n = rows.length; BANKFILE = null; return loadTx().then(function (tx) { var d = spendData(tx, new Date()); d.added = n; return JSON.stringify(d); }); });
     },
     /* Put one name on several cleaner payments at once. */
     nameBankTx: function (ids, name) {
