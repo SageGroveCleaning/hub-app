@@ -193,8 +193,10 @@
       ask(sb.from('supply_locations').select('*').order('sort'), 'Supply locations'),
       ask(sb.from('supply_log').select('to_value').eq('action', 'ordered').gte('at', iso(localMidnight(ymd(now).slice(0, 8) + '01'))).limit(1000), 'Supply orders'),
       ask(sb.from('todos').select('*').eq('active', true).order('sort').limit(500), 'To-dos'),
-      ask(sb.from('todo_done').select('todo_id,period,done,done_at').in('period', todoPeriods(now)).limit(2000), 'To-dos'),
-      ask(sb.from('todo_notes').select('todo_id').limit(5000), 'To-do notes'),
+      ask(sb.from('todo_done').select('todo_id,period,done,done_at,done_by').in('period', todoPeriods(now)).limit(2000), 'To-dos'),
+      ask(sb.from('todo_notes').select('id,todo_id,by,at').order('at', { ascending: false }).limit(5000), 'To-do notes'),
+      ask(sb.from('person_prefs').select('notify,seen').limit(1), 'Your settings'),
+      ask(sb.from('settings').select('key,value').in('key', ['chat_url']), 'Settings'),
     ]).then(function (r) {
       var me = r[0][0], team = r[1], months = r[2], pay = r[3], open = r[4], paidBal = r[5], jobs = r[6], reqs = r[7], quotes = r[8], leads = r[9], visits = r[10], entries = r[11], sync = r[12];
       ME = me || null; TEAM = team;
@@ -250,6 +252,9 @@
         };
         var td = todosSection(r[16], r[17], r[18], me, team, now);
         D.todos = td.mine; D.plan = td.plan;
+        PREFS = r[19][0] || { notify: {}, seen: [] };
+        r[20].forEach(function (x) { if (x.key === 'chat_url' && /^https:\/\//.test(String(x.value))) D.chatUrl = String(x.value); });
+        D.notices = noticesSection(D, td.all, r[18], me, team, now);
         return D;
       });
     });
@@ -294,6 +299,7 @@
     if (r.error) {
       if (r.error.code === '23505') throw new Error(dupe || 'That\'s already on the list.');
       if (r.error.code === '42501' || /row-level security/i.test(r.error.message)) throw new Error('You don\'t have access to change that.');
+      if (r.error.code === 'P0001') throw new Error(r.error.message);
       if (r.error.code === '23514') throw new Error('That\'s too long for this box. Shorten it and try again.');
       throw new Error('That didn\'t save: ' + r.error.message);
     }
@@ -358,14 +364,23 @@
   function prevPeriod(cadence, now) { return cadence === 'monthly' ? ymd(addDays(localMidnight(period('monthly', now)), -1)).slice(0, 8) + '01' : cadence === 'once' ? '' : ymd(addDays(startOfWeek(now), -7)); }
   function todoPeriods(now) { return [period('weekly', now), prevPeriod('weekly', now), period('monthly', now), prevPeriod('monthly', now), ONCE]; }
   function todosSection(todos, done, notes, me, team, now) {
-    var state = {}, counts = {};
+    var state = {}, counts = {}, names = {}, today = ymd(now);
+    team.forEach(function (p) { names[p.id] = p.name; });
     done.forEach(function (d) { state[d.period + '|' + d.todo_id] = d; });
     notes.forEach(function (n) { counts[n.todo_id] = (counts[n.todo_id] || 0) + 1; });
-    var all = todos.map(function (t) { var s = state[period(t.cadence, now) + '|' + t.id], p = state[prevPeriod(t.cadence, now) + '|' + t.id];
-      return { id: t.id, title: t.title, detail: t.detail || '', key: t.key || '', cadence: t.cadence, owner: t.owner_role, phase: t.phase, done: !!(s && s.done), doneAt: s && s.done ? s.done_at : '', lastDone: !!(p && p.done), notes: counts[t.id] || 0 }; });
-    var mine = all.filter(function (x) { return x.owner === me.role; }), weekly = mine.filter(function (x) { return x.cadence === 'weekly'; });
-    var out = mine.length ? { week: period('weekly', now), items: mine, done: mine.filter(function (x) { return x.done; }).length, total: mine.length, lastWeekDone: weekly.filter(function (x) { return x.lastDone; }).length, weekly: weekly.length } : null;
-    // Plan progress per person, for the owner and the bookkeeper (the database only hands them everyone's items).
+    var all = todos.map(function (t) { var s = state[period(t.cadence, now) + '|' + t.id], p = state[prevPeriod(t.cadence, now) + '|' + t.id], who = t.assignees || [], isDone = !!(s && s.done);
+      return { id: t.id, title: t.title, detail: t.detail || '', key: t.key || '', cadence: t.cadence, owner: t.owner_role || '', phase: t.phase, done: isDone, doneAt: isDone ? s.done_at : '', doneBy: isDone ? names[s.done_by] || '' : '',
+        lastDone: !!(p && p.done), notes: counts[t.id] || 0, added: !t.owner_role, due: t.due || '', late: !!(t.due && !isDone && t.due < today), people: who.map(function (id) { return { id: id, name: names[id] || 'Someone' }; }),
+        shared: who.length > 1, mine: t.owner_role ? t.owner_role === me.role : who.indexOf(me.id) >= 0, byMe: !t.owner_role && t.created_by === me.id, by: names[t.created_by] || '', createdAt: t.created_at || '' }; });
+    // A one-time item that was added by someone drops off the list a week after it's done.
+    var old = function (x) { return x.added && x.cadence === 'once' && x.done && time(x.doneAt) < now.getTime() - 7 * DAY; };
+    var rank = function (x) { return (x.done ? 'z' : 'a') + (x.due || '9999') + String(9e15 - time(x.createdAt)); };
+    var byRank = function (a, b) { return rank(a) < rank(b) ? -1 : 1; };
+    var mine = all.filter(function (x) { return x.mine && x.added && !old(x); }).sort(byRank).concat(all.filter(function (x) { return x.mine && !x.added; }));
+    var asked = all.filter(function (x) { return x.byMe && !x.mine && !old(x); }).sort(byRank), weekly = mine.filter(function (x) { return x.cadence === 'weekly'; });
+    var out = { week: period('weekly', now), items: mine, asked: asked, done: mine.filter(function (x) { return x.done; }).length, total: mine.length, lastWeekDone: weekly.filter(function (x) { return x.lastDone; }).length, weekly: weekly.length,
+      team: team.filter(function (p) { return p.role !== 'cleaner'; }).map(function (p) { return { id: p.id, name: p.name }; }), meId: me.id };
+    // Plan progress per person, for the owner and the bookkeeper (the database only hands them everyone's seeded items).
     var plan = null;
     if (me.role === 'owner' || me.role === 'bookkeeper') {
       plan = ['owner', 'manager', 'bookkeeper'].map(function (role) {
@@ -374,8 +389,52 @@
         return { role: role, name: who ? who.name : role, done: items.filter(function (x) { return x.done; }).length, total: items.length, phases: Object.keys(ph).sort().map(function (k) { return ph[k]; }) };
       }).filter(function (g) { return g.total; });
     }
-    return { mine: out, plan: plan };
+    return { mine: out, plan: plan, all: all };
   }
+
+  /* ---------- notices: what the bell shows. Each person picks which kinds they want. ---------- */
+  var PREFS = { notify: {}, seen: [] };
+  var NOTICE_KINDS = [['todo_new', 'To-dos given to you'], ['todo_note', 'Notes on your to-dos'], ['todo_due', 'To-dos due or late'], ['pastdue', 'Invoices past due'], ['notdone', 'Visits not marked done'],
+    ['drafts', 'Draft invoices waiting'], ['unbilled', 'Finished work not invoiced'], ['inquiry', 'New requests'], ['supplies', 'Supplies to order'], ['sync', 'Jobber copy stopped']];
+  function noticesSection(D, todos, notes, me, team, now) {
+    var names = {}, byId = {}, N = [], today = ymd(now), usd2 = function (n) { return '$' + num(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+    team.forEach(function (p) { names[p.id] = p.name; }); todos.forEach(function (t) { byId[t.id] = t; });
+    var add = function (kind, key, title, text, go, at) { N.push({ kind: kind, key: key, title: title, text: text || '', go: go || null, at: at || '' }); };
+    todos.filter(function (t) { return t.mine && t.added && !t.byMe && !t.done; }).forEach(function (t) { add('todo_new', 'todo:' + t.id, (t.by || 'Someone') + ' gave you a to-do', t.title, { todo: t.id }, t.createdAt); });
+    notes.filter(function (n) { var t = byId[n.todo_id]; return t && (t.mine || t.byMe) && n.by !== me.id && time(n.at) > now.getTime() - 14 * DAY; }).slice(0, 20)
+      .forEach(function (n) { add('todo_note', 'note:' + n.id, (names[n.by] || 'Someone') + ' left a note', byId[n.todo_id].title, { note: n.todo_id }, n.at); });
+    todos.filter(function (t) { return t.mine && t.due && !t.done && t.due <= today; }).forEach(function (t) { add('todo_due', 'due:' + t.id + ':' + t.due, t.due < today ? 'A to-do is late' : 'A to-do is due today', t.title, { todo: t.id }); });
+    var o = D.owed, u = D.unbilled, s = D.schedule;
+    if (o.pastDue.n) add('pastdue', 'pastdue:' + o.pastDue.n, plur(o.pastDue.n, 'invoice') + ' past due', usd2(o.pastDue.t) + ' in all.', { tab: 'money', seg: 'owed' });
+    var nd = (s.late || []).length + (s.today || []).filter(function (v) { return v.late; }).length;
+    if (nd) add('notdone', 'notdone:' + nd + ':' + today, plur(nd, 'visit') + ' not marked done', 'Finished visits still open in Jobber.', { tab: 'schedule', seg: 'visits' });
+    var oldDrafts = u.drafts.list.filter(function (i) { return i.created && now.getTime() - time(i.created) > 3 * DAY; }).length;
+    if (oldDrafts) add('drafts', 'drafts:' + oldDrafts, plur(oldDrafts, 'draft invoice') + ' waiting over 3 days', usd2(u.drafts.t) + ' in drafts.', { tab: 'money', seg: 'todo' });
+    if (u.jobs.n) add('unbilled', 'unbilled:' + u.jobs.n, plur(u.jobs.n, 'job') + ' with finished work not invoiced', usd2(u.jobs.t) + ' to bill.', { tab: 'money', seg: 'todo' });
+    D.inquiries.requests.filter(function (q) { return ['new', 'needs_approval', 'overdue'].indexOf(q.status) >= 0; }).slice(0, 10)
+      .forEach(function (q) { add('inquiry', 'req:' + q.created + ':' + q.title, 'New request', [q.client, q.title].filter(Boolean).join(': '), { tab: 'more', seg: 'leads' }, q.created); });
+    if (D.supplies.need) add('supplies', 'sup:' + D.supplies.need, plur(D.supplies.need, 'supply item') + ' to order', '', { tab: 'supplies' });
+    if (now.getTime() - time(D.updated) > 90 * 60000) add('sync', 'sync:' + today, 'The Jobber copy may have stopped', 'The numbers here could be out of date.', null);
+    var off = PREFS.notify || {}, seen = PREFS.seen || [];
+    var items = N.filter(function (n) { return off[n.kind] !== false; }).map(function (n) { n.seen = seen.indexOf(n.key) >= 0; return n; });
+    return { items: items, unseen: items.filter(function (n) { return !n.seen; }).length, kinds: NOTICE_KINDS.map(function (k) { return { kind: k[0], label: k[1], on: off[k[0]] !== false }; }) };
+  }
+  function savePrefs(patch) {
+    var row = Object.assign({ person_id: ME && ME.id, notify: PREFS.notify || {}, seen: PREFS.seen || [] }, patch);
+    return sb.from('person_prefs').upsert(row, { onConflict: 'person_id' }).select('person_id').then(function (r) { saved(r); PREFS = { notify: row.notify, seen: row.seen }; });
+  }
+  var NOTICE = {
+    setNotify: function (kind, on) {
+      if (!NOTICE_KINDS.some(function (k) { return k[0] === kind; })) throw new Error('Unknown kind of notice.');
+      var n = Object.assign({}, PREFS.notify || {}); if (on) delete n[kind]; else n[kind] = false;
+      return savePrefs({ notify: n }).then(fresh);
+    },
+    seeNotices: function (keys) {
+      var seen = (PREFS.seen || []).slice(); (keys || []).map(String).forEach(function (k) { if (seen.indexOf(k) < 0) seen.push(k.slice(0, 200)); });
+      return savePrefs({ seen: seen.slice(-300) }).then(function () { return '{"ok":true}'; });
+    },
+  };
+
   var TODO = {
     setTodoDone: function (id, done) {
       return sb.from('todos').select('id,cadence').eq('id', String(id)).then(function (r) {
@@ -383,6 +442,18 @@
         return sb.from('todo_done').upsert({ todo_id: t.id, period: period(t.cadence, new Date()), done: !!done, done_at: new Date().toISOString(), done_by: ME && ME.id }, { onConflict: 'todo_id,period' }).select('todo_id');
       }).then(function (r) { saved(r, 'That to-do is on someone else\'s list.'); }).then(fresh);
     },
+    /* Add a to-do, or change one you added. people = ids of who it is for; more than one makes it a shared item. */
+    saveTodo: function (form) {
+      form = form || {};
+      var title = clean(form.title, 200), people = (form.people || []).map(String).filter(function (v, i, a) { return v && a.indexOf(v) === i; });
+      if (!title) throw new Error('Type what needs doing.');
+      if (!people.length) throw new Error('Pick at least one person.');
+      var row = { title: title, detail: String(form.detail == null ? '' : form.detail).replace(/[\u0000-\u0008\u000b-\u001f]+/g, ' ').trim().slice(0, 1000),
+        cadence: ['once', 'weekly', 'monthly'].indexOf(form.cadence) >= 0 ? form.cadence : 'once', due: /^\d{4}-\d{2}-\d{2}$/.test(String(form.due || '')) ? String(form.due) : null, assignees: people };
+      var go = form.id ? sb.from('todos').update(row).eq('id', String(form.id)).select('id') : sb.from('todos').insert(Object.assign({ key: 'added' }, row)).select('id');
+      return go.then(function (r) { saved(r, form.id ? 'Only the person who added a to-do can change it.' : ''); }).then(fresh);
+    },
+    removeTodo: function (id) { return sb.from('todos').update({ active: false }).eq('id', String(id)).select('id').then(function (r) { saved(r, 'Only the person who added a to-do can remove it.'); }).then(fresh); },
     getTodoNotes: function (id) {
       var names = {}; TEAM.forEach(function (p) { names[p.id] = p.name; });
       return sb.from('todo_notes').select('id,body,by,at').eq('todo_id', String(id)).order('at', { ascending: false }).limit(200).then(function (r) {
@@ -566,6 +637,38 @@
     },
   };
 
+  /* ---------- the assistant. It reads as you (the server passes your sign-in to the database), and it never saves anything itself:
+     a change it suggests comes back here, and only runs, with the page's own functions, after you tap Approve. ---------- */
+  function who(names) {
+    var staff = TEAM.filter(function (p) { return p.role !== 'cleaner'; });
+    return (names || []).map(function (n) { var k = String(n).trim().toLowerCase(), hit = staff.filter(function (p) { return p.name.toLowerCase() === k || p.name.toLowerCase().split(' ')[0] === k; })[0];
+      if (!hit) throw new Error('Nobody on the team is called ' + n + '.'); return hit.id; });
+  }
+  var ASSIST = {
+    askAssistant: function (messages) {
+      return sb.functions.invoke('assistant', { body: { messages: messages } }).then(function (r) {
+        if (!r.error) return JSON.stringify(r.data || {});
+        var res = r.error.context, plain = 'The assistant didn\'t answer. Check your connection and try again.';
+        if (res && typeof res.json === 'function') return res.json().then(function (j) { throw new Error((j && j.error) || plain); }, function () { throw new Error(plain); });
+        throw new Error(plain);
+      });
+    },
+    runAssistantChange: function (name, a) {
+      a = a || {}; var ok = function () { return '{"ok":true}'; };
+      if (name === 'add_todo') return TODO.saveTodo({ title: a.title, detail: a.detail, people: who(a.people), cadence: a.repeats, due: a.due }).then(ok);
+      if (name === 'set_todo_done') return TODO.setTodoDone(a.id, !!a.done).then(ok);
+      if (name === 'add_todo_note') return TODO.addTodoNote(a.id, a.note).then(ok);
+      if (name === 'add_supply') return SUPPLY.saveSupply({ item: a.item, location: a.location, have: a.have }).then(ok);
+      if (name === 'set_supply') return Promise.resolve(a.have == null ? null : SUPPLY.setSupplyCell(a.id, 'have', a.have)).then(function () { return a.note == null ? null : SUPPLY.setSupplyCell(a.id, 'note', a.note); }).then(ok);
+      if (name === 'supply_order_step') return SUPPLY.setSupplyOrder(a.id, a.step, { qty: a.qty, cost: a.cost, have: a.have }).then(ok);
+      if (name === 'sort_bank_line') return (TX ? Promise.resolve() : loadTx()).then(function () { return SPEND.sortBankTx(a.id, { grp: a.group, category: a.category, type: a.type || 'Business', paidTo: a.paid_to, notes: a.notes, same: !!a.same_text, contains: a.same_text }); }).then(ok);
+      if (name === 'name_cleaner_payments') return SPEND.nameBankTx(a.ids, a.name).then(ok);
+      throw new Error('That kind of change isn\'t available.');
+    },
+    /* What the page needs to describe a bank line on an approval card. */
+    getBankLine: function (id) { return (TX ? Promise.resolve(TX) : loadTx()).then(function (tx) { var t = tx.filter(function (x) { return x.id === String(id); })[0]; return JSON.stringify(t ? txView(t) : null); }); },
+  };
+
   /* The page calls these by name, as it did on the old hub. Anything not moved over yet says so plainly. */
   var LATER = { importSupplies: 'Importing from the old sheet (already done)', submitExpense: 'Expenses', setExpenseStatus: 'Expenses', logReminder: 'Reminder notes', getJobHours: 'Job timing', installUpdate: 'Updates' };
   window.HUBCALL = function (fn) {
@@ -574,7 +677,7 @@
       if (/JWT|token|401|not authenticated/i.test(String(e && e.message))) { gate('email'); }
       throw e;
     });
-    var doer = SUPPLY[fn] || TODO[fn] || SPEND[fn] || CLIENT[fn];
+    var doer = SUPPLY[fn] || TODO[fn] || SPEND[fn] || CLIENT[fn] || NOTICE[fn] || ASSIST[fn];
     if (doer) { try { return Promise.resolve(doer.apply(null, arguments[1] || [])); } catch (e) { return Promise.reject(e); } }
     return Promise.reject(new Error((LATER[fn] || 'That') + ' hasn\'t moved to the new hub yet. Use the old hub for it for now.'));
   };

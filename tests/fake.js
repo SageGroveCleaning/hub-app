@@ -42,7 +42,8 @@ window.HUBFAKE = (function () {
     supply_log: [{ action: 'ordered', to_value: '42.5', at: at(0) }],
     todos: [['T1', 'Send draft invoices', 'drafts', 'weekly', 'bookkeeper', null], ['K1', 'Check ad results', 'plan', 'once', 'bookkeeper', 0], ['K2', 'Weekly cash look-ahead', 'plan', 'weekly', 'bookkeeper', 0],
       ['P1', 'List every debt', 'plan', 'once', 'owner', 0], ['P2', 'Monthly money review', 'plan', 'monthly', 'owner', null], ['F1', 'Use the new application questions', 'plan', 'once', 'manager', 1], ['F2', 'Show cleaners the hub', 'plan', 'once', 'manager', 2]]
-      .map(function (x, i) { return { id: x[0], title: x[1], detail: 'How to do it.', key: x[2], sort: i, active: true, cadence: x[3], owner_role: x[4], phase: x[5] }; }),
+      .map(function (x, i) { return { id: x[0], title: x[1], detail: 'How to do it.', key: x[2], sort: i, active: true, cadence: x[3], owner_role: x[4], phase: x[5], assignees: [], created_by: null, due: null, created_at: at(-30) }; })
+      .concat([{ id: 'A1', title: 'Order the new vacuum', detail: '', key: 'added', sort: 0, active: true, cadence: 'once', owner_role: null, phase: null, assignees: ['a', 'c'], created_by: 'b', due: null, created_at: at(-1) }]),
     todo_done: [{ todo_id: 'P1', period: '2000-01-01', done: true, done_at: at(-2), done_by: 'a' }],
     bank_tx: (function () { var out = [], n = 0, add = function (dir, date, desc, amount, grp, cat, paid, type) { out.push({ id: 'b' + (++n), direction: dir, date: date, description: desc, amount: amount, grp: grp, category: cat, type: type || 'Business', paid_to: paid || '', notes: '', sorted_at: null }); };
       ['07', '08', '09', '10', '11'].forEach(function (m) { var d = '2026-' + m + '-';
@@ -52,7 +53,7 @@ window.HUBFAKE = (function () {
         add('out', d + '12', 'TRANSFER TO SAVINGS', 1500, 'Owner pay & transfers', 'Owner transfer', 'Owner', 'Owner');
         add('out', d + '15', 'CASH APP*SAM M 0' + m, 1000, 'Cleaner pay', 'Cash App payments'); add('out', d + '15', 'CASH APP*SAM M 1' + m, 1000, 'Cleaner pay', 'Cash App payments'); });
       add('out', '2026-10-20', 'MYSTERY VENDOR 123', 62.54, 'Unknown', 'Unknown charge', '', 'Ask the owner'); add('in', '2026-09-08', 'TRANSFER FROM SAVINGS', 300, 'Owner money in', 'Owner transfer in'); return out; })(),
-    bank_rules: [],
+    bank_rules: [], person_prefs: [], settings: [{ key: 'chat_url', value: 'https://chat.example.com/room/made-up' }],
     todo_notes: [{ id: 'n1', todo_id: 'F1', body: 'Posted on Indeed.', by: 'c', at: at(-1) }],
   };
   var myId = function () { return role === 'owner' ? 'a' : role === 'bookkeeper' ? 'b' : role === 'manager' ? 'c' : null; };
@@ -79,12 +80,14 @@ window.HUBFAKE = (function () {
   Q.prototype.run = function () {
     var op = this.op, tb = this.table, T = DB[tb] || (DB[tb] = []), self = this;
     if (!op) return { data: this.rows, error: null };
-    var todoRole = function (id) { var t = DB.todos.filter(function (x) { return x.id === id; })[0]; return t && t.owner_role; };
+    var todoMine = function (id) { var t = DB.todos.filter(function (x) { return x.id === id; })[0]; return t && (t.owner_role ? t.owner_role === role : t.assignees.indexOf(myId()) >= 0); };
     if (op.t === 'insert' || op.t === 'upsert') {
       var out = [];
       for (var i = 0; i < op.rows.length; i++) {
         var r = Object.assign({}, op.rows[i]);
-        if (tb === 'todo_done' && todoRole(r.todo_id) !== role) return { data: null, error: deny };
+        if (tb === 'todo_done' && !todoMine(r.todo_id)) return { data: null, error: deny };
+        if (tb === 'todos') { if (!(r.assignees || []).length) return { data: null, error: { code: 'P0001', message: 'Pick at least one person for this to-do.' } };
+          r = Object.assign({ id: 'T-new' + (++seq), detail: '', sort: 0, active: true, owner_role: null, phase: null, created_by: myId(), created_at: new Date().toISOString() }, r); }
         if (tb === 'supplies') { if (T.some(function (x) { return x.active && x.id !== r.id && x.item.toLowerCase() === String(r.item).toLowerCase() && x.location.toLowerCase() === String(r.location).toLowerCase(); })) return { data: null, error: { code: '23505', message: 'duplicate key' } };
           r = Object.assign({ id: 'new' + (++seq), have: '', status: '', ordered_on: '', order_qty: '', cost: null, arrived_on: '', note: '', reordered: '', eom: '', date: '', requested: '', active: true, updated_at: new Date().toISOString(), updated_by: myId() }, r); }
         if (tb === 'todo_notes') r = Object.assign({ id: 'note' + (++seq), at: new Date().toISOString() }, r);
@@ -93,7 +96,8 @@ window.HUBFAKE = (function () {
       }
       return { data: out, error: null };
     }
-    if (op.t === 'update') { this.rows.forEach(function (x) { Object.assign(x, op.patch, tb === 'supplies' ? { updated_at: new Date().toISOString(), updated_by: myId() } : tb === 'bank_tx' ? { sorted_at: new Date().toISOString() } : {}); }); return { data: this.rows, error: null }; }
+    if (op.t === 'update') { if (tb === 'todos') this.rows = this.rows.filter(function (x) { return x.owner_role ? money() : x.created_by === myId(); });
+      this.rows.forEach(function (x) { Object.assign(x, op.patch, tb === 'supplies' ? { updated_at: new Date().toISOString(), updated_by: myId() } : tb === 'bank_tx' ? { sorted_at: new Date().toISOString() } : {}); }); return { data: this.rows, error: null }; }
     if (op.t === 'delete') { var gone = this.rows.filter(function (x) { return tb !== 'todo_notes' || x.by === myId(); }); DB[tb] = T.filter(function (x) { return gone.indexOf(x) < 0; }); return { data: gone, error: null }; }
   };
   Q.prototype.then = function (ok, bad) { return Promise.resolve(this.run()).then(ok, bad); };
@@ -102,8 +106,10 @@ window.HUBFAKE = (function () {
     from: function (t) {
       var rows = !session || !staff() ? [] : (DB[t] || []);
       if ((t === 'bank_tx' || t === 'bank_rules') && !money()) rows = [];
-      if (t === 'todos' && !money()) rows = rows.filter(function (x) { return x.owner_role === role; });
-      if ((t === 'todo_done' || t === 'todo_notes') && !money()) rows = rows.filter(function (x) { var td = DB.todos.filter(function (y) { return y.id === x.todo_id; })[0]; return td && td.owner_role === role; });
+      var sees = function (x) { return x && (x.owner_role ? (money() || x.owner_role === role) : (x.assignees.indexOf(myId()) >= 0 || x.created_by === myId())); };
+      if (t === 'todos') rows = rows.filter(sees);
+      if (t === 'todo_done' || t === 'todo_notes') rows = rows.filter(function (x) { return sees(DB.todos.filter(function (y) { return y.id === x.todo_id; })[0]); });
+      if (t === 'person_prefs') rows = rows.filter(function (x) { return x.person_id === myId(); });
       var q = new Q(rows); q.table = t; return q;
     },
     rpc: function (name) {
@@ -118,6 +124,15 @@ window.HUBFAKE = (function () {
       if (name === 'jobber_sync_status') return ok(staff() ? [{ name: 'visits', last_copied: new Date(now - 4 * 60000).toISOString() }, { name: 'invoices', last_copied: new Date(now - 4 * 60000).toISOString() }] : []);
       return ok([]);
     },
+    /* The assistant, faked: a question with "add" in it comes back as a suggested to-do; anything else gets a short answer. */
+    functions: { invoke: function (name, o) {
+      window.FAKE_ASKED = (window.FAKE_ASKED || 0) + 1;
+      var m = o.body.messages, last = m[m.length - 1], text = typeof last.content === 'string' ? last.content : '';
+      if (!staff()) return Promise.resolve({ data: null, error: { context: { json: function () { return Promise.resolve({ error: 'The assistant is for the office team.' }); } } } });
+      if (/add/i.test(text)) return ok({ messages: [{ role: 'assistant', content: [{ type: 'text', text: 'Here is that to-do.' }, { type: 'tool_use', id: 'tu1', name: 'add_todo', input: { title: 'Call the vacuum repair shop', people: ['Riley', 'Morgan'], repeats: 'once' } }] }], pending: [{ id: 'tu1', name: 'add_todo', input: { title: 'Call the vacuum repair shop', people: ['Riley', 'Morgan'], repeats: 'once' } }], partial: [] });
+      var res = Array.isArray(last.content) ? last.content.filter(function (b) { return b.type === 'tool_result'; })[0] : null;
+      return ok({ messages: [{ role: 'assistant', content: [{ type: 'text', text: res ? 'Result: ' + res.content : '**3 invoices** are past due.\n- Town Example Office: $960' }] }], pending: [], partial: [] });
+    } },
     auth: {
       getSession: function () { return ok({ session: session }); },
       signInWithOtp: function (o) { window.FAKE_SENT = o.email; return ok({}); },

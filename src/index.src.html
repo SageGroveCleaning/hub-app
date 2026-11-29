@@ -501,6 +501,19 @@ body.gated #app,body.gated>.nav{display:none}
 .gcode{font-size:24px;letter-spacing:.3em;text-align:center;font-variant-numeric:tabular-nums}
 .gatelinks{display:flex;justify-content:space-between;gap:12px;margin-top:14px}
 .gatelinks button{background:none;border:0;padding:8px 2px;color:var(--tp-ink2);font:inherit;font-size:14px;text-decoration:underline;cursor:pointer}
+a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none} a.tp-hbtn[hidden]{display:none}
+#bellBtn{position:relative}
+.hbadge{position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:#E5484D;color:#fff;font:700 11px/18px var(--tp-font);text-align:center}
+@media(max-width:480px){ #refreshBtn{display:none} .tp-hd{gap:6px} }
+.newdot{width:9px;height:9px;border-radius:50%;background:var(--hi);flex:none}
+.chatlog{max-height:46vh;overflow:auto;display:flex;flex-direction:column;gap:8px;margin:6px 0 12px;padding:2px}
+.cb{max-width:90%;padding:10px 13px;border-radius:16px;font-size:15px;line-height:1.45;overflow-wrap:anywhere}
+.cb.me{align-self:flex-end;background:var(--tp-btn);color:var(--tp-btn-ink);border-bottom-right-radius:5px}
+.cb.ai{align-self:flex-start;background:var(--tp-card2);border:1px solid var(--tp-line);border-bottom-left-radius:5px}
+.cb.wait{display:flex;gap:8px;align-items:center;color:var(--tp-ink2)}
+.cb .li{display:block;padding-left:14px;position:relative} .cb .li:before{content:"\2022";position:absolute;left:2px}
+.chg{margin:0;align-self:stretch} .chg p{margin:4px 0 0;font-size:15px;line-height:1.45;overflow-wrap:anywhere} .chg .acts{margin-top:10px}
+.linkbtn{background:none;border:0;color:inherit;text-decoration:underline;font:inherit;cursor:pointer;padding:0}
 </style>
 </head>
 <body class="tp-page">
@@ -512,7 +525,9 @@ body.gated #app,body.gated>.nav{display:none}
       <div class="tp-brand"><span class="tp-chip"><img alt="Sage Grove Housekeeping" src="__LOGO_URI__"></span><h1>Hub</h1></div>
       <div class="tp-who" id="who"></div>
       <button class="tp-hbtn tp-icon" id="refreshBtn" type="button" title="Get the latest" aria-label="Get the latest"></button>
-      <button class="tp-hbtn tp-icon" id="themeBtn" type="button" aria-label="Dark mode"></button>
+      <a class="tp-hbtn tp-icon" id="chatBtn" target="_blank" rel="noopener" title="Team chat" aria-label="Team chat in Google Chat" hidden></a>
+      <button class="tp-hbtn tp-icon" id="bellBtn" type="button" title="Notices" aria-label="Notices"></button>
+      <button class="tp-hbtn tp-icon" id="askBtn" type="button" title="Ask Claude" aria-label="Ask Claude"></button>
       <button class="tp-hbtn tp-icon" id="menuBtn" type="button" title="Settings" aria-label="Settings"></button>
     </div>
     <div class="tp-hero">
@@ -589,7 +604,10 @@ body.gated #app,body.gated>.nav{display:none}
       link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
       box: '<path d="M3.5 8 12 3.5 20.5 8v8L12 20.5 3.5 16z"/><path d="M3.5 8 12 12.5 20.5 8M12 12.5v8"/>',
       phone: '<path d="M6 3h3l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 4 5a2 2 0 0 1 2-2z"/>',
-      minus: '<path d="M5 12h14"/>'
+      minus: '<path d="M5 12h14"/>',
+      bell: '<path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7 2.5 8h-17C3.500 16 6 15 6 9z"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/>',
+      spark: '<path d="M11 3.5l1.9 5.1L18 10.5l-5.100 1.900L11 17.500l-1.900-5.100L4 10.500l5.100-1.900z"/><path d="M18.5 15.500l.8 2.200 2.200.800-2.200.800-.800 2.200-.800-2.200-2.200-.800 2.200-.800z"/>',
+      pencil: '<path d="M4 20l1-4.500L16.500 4a2.100 2.100 0 0 1 3 3L8 18.500z"/><path d="M14.500 6l3 3"/>'
     },
     svg: function (name, w) { return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + (w || 1.9) + '" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (TP.icons[name] || '') + '</svg>'; },
     loading: function (text) { return '<div class="tp-loading"><span class="tp-mk"></span><span>' + esc(text || 'Loading…') + '</span><div class="tp-flow"></div></div>'; },
@@ -644,6 +662,8 @@ body.gated #app,body.gated>.nav{display:none}
     var co = d.collect = d.collect || {}; co.clients = co.clients || []; co.buckets = co.buckets || [0, 0, 0, 0, 0];
     var su = d.supplies = d.supplies || {}; su.items = su.items || []; su.locations = su.locations || []; su.low = su.low || 0; su.spentMonth = su.spentMonth || 0; su.layouts = su.layouts || {}; su.items.forEach(function (x) { if (x.have == null) x.have = x.qty != null ? (x.qty + ' ' + (x.unit || '')).trim() : ''; x.status = x.status || ''; if (x.cost === undefined) x.cost = null; });
     if (d.todos && !d.todos.items) d.todos = null;
+    if (d.todos) { d.todos.asked = d.todos.asked || []; d.todos.team = d.todos.team || []; }
+    d.notices = d.notices || { items: [], unseen: 0, kinds: [] };
     if (d.books && !(d.books.moneyOut && d.books.key)) d.books = null;
     return d;
   }
@@ -686,7 +706,9 @@ body.gated #app,body.gated>.nav{display:none}
     $('#nav').innerHTML = TABS.map(function (t) { return '<button type="button" data-tab="' + t[0] + '">' + TP.svg(t[2]) + '<span>' + t[1] + '</span><span class="badge" data-badge="' + t[0] + '" hidden></span></button>'; }).join('');
     $('#toptabs').innerHTML = TABS.map(function (t) { return '<button type="button" data-tab="' + t[0] + '">' + TP.svg(t[2]) + t[1] + '<span class="badge" data-badge="' + t[0] + '" hidden></span></button>'; }).join('');
     $('#refreshBtn').innerHTML = TP.svg('refresh');
-    $('#themeBtn').innerHTML = '<span class="i-moon">' + TP.svg('moon') + '</span><span class="i-sun">' + TP.svg('sun') + '</span>';
+    $('#chatBtn').innerHTML = TP.svg('chat');
+    $('#bellBtn').innerHTML = TP.svg('bell') + '<span class="hbadge" id="bellBadge" hidden></span>';
+    $('#askBtn').innerHTML = TP.svg('spark');
     $('#menuBtn').innerHTML = TP.svg('sliders');
     $('#today').textContent = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
     greet();
@@ -832,25 +854,194 @@ body.gated #app,body.gated>.nav{display:none}
   }
   var NOTEICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14a1 1 0 0 1 1 1v10l-5 5H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/><path d="M15 20v-4a1 1 0 0 1 1-1h4"/><path d="M8 9h8M8 13h5"/></svg>';
   function todoCard() {
-    var t = D.todos; if (!t || !t.items.length) return planCard();
-    var wk = toDate(t.week), pct = Math.round(t.done / t.items.length * 100);
+    var t = D.todos; if (!t) return planCard();
+    var addBtn = '<button type="button" data-todoadd>Add a to-do</button>';
+    if (!t.items.length && !t.asked.length) return sect('Your list', addBtn) + '<div class="glass">' + empty('Nothing on your list. Add a to-do for yourself or for someone else.') + '</div>' + planCard();
+    var wk = toDate(t.week), pct = t.items.length ? Math.round(t.done / t.items.length * 100) : 0;
     var weekly = t.items.filter(function (x) { return x.cadence === 'weekly'; }).length, monthly = t.items.filter(function (x) { return x.cadence === 'monthly'; }).length;
-    var foot = (weekly ? 'Week of ' + esc(fmtDate(wk)) + '. Weekly items reset every Monday. Last week: ' + (t.lastWeekDone || 0) + ' of ' + weekly + '. ' : '') + (monthly ? 'Monthly items reset on the 1st. ' : '') + 'Tap the note icon to leave a note on an item.';
+    var foot = (weekly ? 'Week of ' + esc(fmtDate(wk)) + '. Weekly items reset every Monday. Last week: ' + (t.lastWeekDone || 0) + ' of ' + weekly + '. ' : '') + (monthly ? 'Monthly items reset on the 1st. ' : '') + 'Tap the note icon to leave a note. A to-do for more than one person is shared: one tick, one set of notes.';
     var groups = [], seen = {};
-    t.items.forEach(function (x) { var k = x.key !== 'plan' ? 'routine' : x.phase == null ? 'habit' : 'p' + x.phase; if (!seen[k]) { seen[k] = { k: k, items: [] }; groups.push(seen[k]); } seen[k].items.push(x); });
-    var gname = function (g) { return g.k === 'routine' ? 'Routine' : g.k === 'habit' ? 'Plan: keep doing' : 'Plan: phase ' + g.k.slice(1); };
-    var one = function (x) {
-      var live = x.key === 'plan' ? null : todoLive(x.key), tag = x.cadence === 'monthly' ? pill('Monthly', 'plain') + ' ' : (x.cadence === 'weekly' && x.key === 'plan') ? pill('Weekly', 'plain') + ' ' : '';
-      var act = live ? '<button type="button" class="tp-btn tp-sm tp-ghost" data-go="' + live[1] + '" data-seg-go="' + live[2] + '" aria-label="Open ' + esc(x.title) + '">Open</button>'
-        : (x.key === 'plan' || x.key === 'bankfile') ? '' : '<a class="tp-btn tp-sm tp-ghost" href="https://secure.getjobber.com/" target="_blank" rel="noopener" aria-label="Open Jobber for ' + esc(x.title) + '">Jobber</a>';
-      return '<div class="rowwrap todo ' + (act ? 'two' : 'one') + (x.done ? ' done' : '') + '"><label class="tp-row"><input type="checkbox" class="tick" data-todo="' + esc(x.id) + '"' + (x.done ? ' checked' : '') + ' aria-label="' + esc(x.title) + '">' +
-        '<span class="tp-t"><b>' + esc(x.title) + '</b><span>' + tag + (x.done ? 'Done ' + esc(fmtDate(x.doneAt, x.cadence === 'weekly' ? { weekday: 'short' } : { month: 'short', day: 'numeric' })) + (live ? ' · ' + live[0] : '') : (live ? live[0] : esc(x.detail))) + '</span></span></label>' +
-        '<span class="rowacts"><button type="button" class="notebtn' + (x.notes ? ' has' : '') + '" data-todonote="' + esc(x.id) + '" aria-label="Notes for ' + esc(x.title) + (x.notes ? ', ' + x.notes + ' so far' : '') + '">' + NOTEICON + (x.notes ? '<i>' + x.notes + '</i>' : '') + '</button>' + act + '</span></div>';
+    t.items.forEach(function (x) { var k = x.added ? 'added' : x.key !== 'plan' ? 'routine' : x.phase == null ? 'habit' : 'p' + x.phase; if (!seen[k]) { seen[k] = { k: k, items: [] }; groups.push(seen[k]); } seen[k].items.push(x); });
+    var gname = function (g) { return g.k === 'added' ? 'Added' : g.k === 'routine' ? 'Routine' : g.k === 'habit' ? 'Plan: keep doing' : 'Plan: phase ' + g.k.slice(1); };
+    var em = function (text) { return '<em class="badtxt" style="font-style:normal">' + text + '</em>'; };
+    var noteBtn = function (x) { return '<button type="button" class="notebtn' + (x.notes ? ' has' : '') + '" data-todonote="' + esc(x.id) + '" aria-label="Notes for ' + esc(x.title) + (x.notes ? ', ' + x.notes + ' so far' : '') + '">' + NOTEICON + (x.notes ? '<i>' + x.notes + '</i>' : '') + '</button>'; };
+    var editBtn = function (x) { return x.byMe ? '<button type="button" class="notebtn" data-todoedit="' + esc(x.id) + '" aria-label="Change ' + esc(x.title) + '">' + TP.svg('pencil') + '</button>' : ''; };
+    var doneText = function (x) { return 'Done ' + esc(fmtDate(x.doneAt, x.cadence === 'weekly' ? { weekday: 'short' } : { month: 'short', day: 'numeric' })) + (x.shared && x.doneBy ? ' by ' + esc(x.doneBy) : ''); };
+    /* Who else is on it, who asked, when it's due. */
+    var meta = function (x, forOthers) {
+      var others = x.people.filter(function (p) { return p.id !== t.meId; }).map(function (p) { return esc(p.name); });
+      return dots([forOthers ? 'For ' + others.join(', ') : (others.length ? pill('Shared', 'plain') + ' with ' + others.join(', ') : ''), !x.byMe && x.by ? 'from ' + esc(x.by) : '',
+        x.due ? (x.late ? em('Due ' + esc(fmtDate(x.due))) : 'Due ' + esc(fmtDate(x.due))) : '', x.cadence !== 'once' ? label(x.cadence) : '']);
     };
-    return sect(weekly ? 'Your week' : 'Your list', '', t.done + ' of ' + t.items.length + ' done') + '<div class="glass">' +
-      '<div style="padding:12px 15px 2px"><span class="bar" style="margin-top:0"><i style="width:' + pct + '%"></i></span></div>' +
-      groups.map(function (g) { return (groups.length > 1 ? '<div class="sub"><span>' + gname(g) + '</span><span class="num">' + g.items.filter(function (x) { return x.done; }).length + ' of ' + g.items.length + '</span></div>' : '') + g.items.map(one).join(''); }).join('') +
+    var one = function (x) {
+      var live = (x.added || x.key === 'plan') ? null : todoLive(x.key), tag = x.added ? '' : x.cadence === 'monthly' ? pill('Monthly', 'plain') + ' ' : (x.cadence === 'weekly' && x.key === 'plan') ? pill('Weekly', 'plain') + ' ' : '';
+      var act = x.added ? editBtn(x) : live ? '<button type="button" class="tp-btn tp-sm tp-ghost" data-go="' + live[1] + '" data-seg-go="' + live[2] + '" aria-label="Open ' + esc(x.title) + '">Open</button>'
+        : (x.key === 'plan' || x.key === 'bankfile') ? '' : '<a class="tp-btn tp-sm tp-ghost" href="https://secure.getjobber.com/" target="_blank" rel="noopener" aria-label="Open Jobber for ' + esc(x.title) + '">Jobber</a>';
+      var sub = x.added ? dots([x.done ? doneText(x) : '', meta(x), esc(x.detail)]) : tag + (x.done ? doneText(x) + (live ? ' · ' + live[0] : '') : (live ? live[0] : esc(x.detail)));
+      return '<div class="rowwrap todo ' + (act ? 'two' : 'one') + (x.done ? ' done' : '') + '"><label class="tp-row"><input type="checkbox" class="tick" data-todo="' + esc(x.id) + '"' + (x.done ? ' checked' : '') + ' aria-label="' + esc(x.title) + '">' +
+        '<span class="tp-t"><b>' + esc(x.title) + '</b><span>' + sub + '</span></span></label>' +
+        '<span class="rowacts">' + (x.added ? act + noteBtn(x) : noteBtn(x) + act) + '</span></div>';
+    };
+    /* Things I gave to others and am not on myself: I can follow them and add notes, but the tick is theirs. */
+    var askedRow = function (x) {
+      return '<div class="rowwrap todo two' + (x.done ? ' done' : '') + '"><div class="tp-row static"><span class="tp-t"><b>' + esc(x.title) + '</b><span>' + dots([x.done ? doneText(x) : 'Not done yet', meta(x, true), esc(x.detail)]) + '</span></span></div>' +
+        '<span class="rowacts">' + editBtn(x) + noteBtn(x) + '</span></div>';
+    };
+    return sect(weekly ? 'Your week' : 'Your list', addBtn, t.items.length ? t.done + ' of ' + t.items.length + ' done' : '') + '<div class="glass">' +
+      (t.items.length ? '<div style="padding:12px 15px 2px"><span class="bar" style="margin-top:0"><i style="width:' + pct + '%"></i></span></div>' : '') +
+      groups.map(function (g) { return (groups.length > 1 || t.asked.length ? '<div class="sub"><span>' + gname(g) + '</span><span class="num">' + g.items.filter(function (x) { return x.done; }).length + ' of ' + g.items.length + '</span></div>' : '') + g.items.map(one).join(''); }).join('') +
+      (t.asked.length ? '<div class="sub"' + (t.items.length ? ' style="border-top:1px solid var(--tp-line)"' : '') + '><span>You asked</span><span class="num">' + t.asked.filter(function (x) { return x.done; }).length + ' of ' + t.asked.length + '</span></div>' + t.asked.map(askedRow).join('') : '') +
       '<div class="note" style="border-top:1px solid var(--tp-line)">' + foot + '</div></div>' + planCard();
+  }
+  /* Add a to-do, or change one you added. Picking more than one person makes it a shared item. */
+  function todoForm(id) {
+    var t = D.todos; if (!t) return;
+    var x = id ? t.items.concat(t.asked).filter(function (i) { return i.id === id; })[0] : null; if (id && !x) return;
+    var picked = {}; (x ? x.people.map(function (p) { return p.id; }) : [t.meId]).forEach(function (i) { picked[i] = 1; });
+    var opt = function (v, text) { return '<option value="' + v + '"' + ((x ? x.cadence : 'once') === v ? ' selected' : '') + '>' + text + '</option>'; };
+    TG.sheet(TG.sheetHead(x ? 'Change to-do' : 'Add a to-do', 'Pick more than one person to share it: one tick and one set of notes for everyone on it.') +
+      '<form id="tdForm" novalidate autocomplete="off"><label class="tp-label" for="tdTitle">What needs doing?</label><input class="tp-input" id="tdTitle" maxlength="200" value="' + esc(x ? x.title : '') + '">' +
+      '<label class="tp-label" id="tdWhoL">Who is it for?</label><div class="chips" id="tdWho" role="group" aria-labelledby="tdWhoL">' + t.team.map(function (p) { return '<button type="button" class="chip' + (picked[p.id] ? ' on' : '') + '" data-who="' + esc(p.id) + '" aria-pressed="' + !!picked[p.id] + '">' + esc(p.id === t.meId ? 'Me' : p.name) + '</button>'; }).join('') + '</div>' +
+      '<div class="fgrid"><div><label class="tp-label" for="tdRepeat">Repeats</label><select class="tp-input" id="tdRepeat">' + opt('once', 'No, one time') + opt('weekly', 'Every week') + opt('monthly', 'Every month') + '</select></div>' +
+      '<div><label class="tp-label" for="tdDue">Due</label><input class="tp-input" id="tdDue" type="date" value="' + esc(x ? x.due : '') + '"></div></div>' +
+      '<label class="tp-label" for="tdDetail">Details</label><textarea class="tp-input" id="tdDetail" rows="2" maxlength="1000" placeholder="Optional">' + esc(x ? x.detail : '') + '</textarea>' +
+      '<div class="tp-err" id="tdErr" role="alert" hidden></div>' +
+      '<div class="acts"><button type="submit" class="tp-btn" id="tdSave">' + (x ? 'Save' : 'Add to-do') + '</button>' + (x ? '<button type="button" class="tp-btn tp-ghost" id="tdRemove">Remove</button>' : '<button type="button" class="tp-btn tp-ghost" data-close>Cancel</button>') + '</div></form>');
+    var fail = function (m) { var e = $('#tdErr'); if (e) { e.hidden = false; e.textContent = m; } };
+    $$('#tdWho .chip').forEach(function (b) { b.addEventListener('click', function () { var on = !b.classList.contains('on'); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }); });
+    $('#tdForm').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var form = { id: x ? x.id : null, title: $('#tdTitle').value.trim(), detail: $('#tdDetail').value, cadence: $('#tdRepeat').value, due: $('#tdDue').value, people: $$('#tdWho .chip.on').map(function (b) { return b.dataset.who; }) };
+      if (!form.title) return fail('Type what needs doing.');
+      if (!form.people.length) return fail('Pick at least one person.');
+      var b = $('#tdSave'); b.disabled = true; b.innerHTML = '<span class="tp-mk tp-sm tp-white"></span>';
+      load('saveTodo', [form]).then(function () { TG.closeSheet(); TG.toast(x ? 'Saved' : form.people.length > 1 ? 'Added as a shared to-do' : 'Added'); })
+        .catch(function (err) { b.disabled = false; b.textContent = x ? 'Save' : 'Add to-do'; fail((err && err.message) || 'That didn\'t save. Try again.'); });
+    });
+    if (x) $('#tdRemove').addEventListener('click', function () {
+      if (this.dataset.sure !== '1') { this.dataset.sure = '1'; this.textContent = 'Tap again to remove'; return; }
+      this.disabled = true;
+      load('removeTodo', [x.id]).then(function () { TG.closeSheet(); TG.toast('Removed'); }).catch(function (err) { fail((err && err.message) || 'That didn\'t remove.'); });
+    });
+    if (!x) setTimeout(function () { var f = $('#tdTitle'); if (f) f.focus(); }, 80);
+  }
+
+  /* ---------- notices (the bell) ---------- */
+  var NOTICE_ICON = { todo_new: 'check', todo_note: 'chat', todo_due: 'clock', pastdue: 'dollar', notdone: 'clock', drafts: 'doc', unbilled: 'doc', inquiry: 'mail', supplies: 'box', sync: 'warn' };
+  function setBell() { var n = D && D.notices ? D.notices.unseen : 0, b = $('#bellBadge'); if (!b) return; b.hidden = !n; b.textContent = n > 9 ? '9+' : n; $('#bellBtn').setAttribute('aria-label', n ? 'Notices, ' + n + ' new' : 'Notices'); }
+  function openNotices(pickOpen) {
+    var N = D.notices;
+    TG.sheet(TG.sheetHead('Notices', 'What needs a look. These show only inside the hub.') +
+      '<div class="glass" id="ntList">' + (N.items.length ? N.items.map(function (n, i) {
+        return '<button type="button" class="tp-row" data-notice="' + i + '">' + tile(NOTICE_ICON[n.kind] || 'warn') + '<span class="tp-t"><b>' + esc(n.title) + '</b>' + (n.text ? '<span>' + esc(n.text) + '</span>' : '') + '</span>' + (n.seen ? '' : '<span class="newdot" role="img" aria-label="New"></span>') + '<span class="tp-chev">' + TP.svg('chev') + '</span></button>'; }).join('')
+        : empty('Nothing needs you right now.')) + '</div>' +
+      '<details class="fold" id="ntPick" style="margin-top:14px"' + (pickOpen ? ' open' : '') + '><summary>Choose what shows here</summary>' + N.kinds.map(function (k) {
+        return '<label class="tp-row" style="padding:9px 0;cursor:pointer"><input type="checkbox" class="tick" data-ntkind="' + esc(k.kind) + '"' + (k.on ? ' checked' : '') + '><span class="tp-t"><b>' + esc(k.label) + '</b></span></label>'; }).join('') + '</details>' +
+      '<div class="acts"><button type="button" class="tp-btn" data-close>Done</button></div>');
+    var fresh = N.items.filter(function (n) { return !n.seen; }).map(function (n) { return n.key; });
+    if (fresh.length) { N.unseen = 0; setBell(); call('seeNotices', [fresh]).catch(function () {}); }
+    $$('#ntList [data-notice]').forEach(function (b) { b.addEventListener('click', function () {
+      var n = N.items[+b.dataset.notice]; TG.closeSheet(); if (!n || !n.go) return;
+      if (n.go.note) openTodoNotes(n.go.note); else if (n.go.todo) goTab('overview'); else goTab(n.go.tab, n.go.seg);
+    }); });
+    $$('#ntPick [data-ntkind]').forEach(function (c) { c.addEventListener('change', function () {
+      c.disabled = true;
+      call('setNotify', [c.dataset.ntkind, c.checked]).then(function (j) { D = normalize(JSON.parse(j)); D.notices.items.forEach(function (n) { if (fresh.indexOf(n.key) >= 0) n.seen = true; }); D.notices.unseen = D.notices.items.filter(function (n) { return !n.seen; }).length; render(); openNotices(true); })
+        .catch(function (e) { c.disabled = false; c.checked = !c.checked; TG.toast((e && e.message) || 'That didn\'t save.'); });
+    }); });
+  }
+
+  /* ---------- the assistant ---------- */
+  var chat = [], chatBusy = false, chatErr = '', chatPending = null, chatDraft = '', chatOpen = false;
+  try { chat = JSON.parse(sess.get('sg-chat') || '[]') || []; } catch (e) { chat = []; }
+  var hasUse = function (m) { return m.role === 'assistant' && Array.isArray(m.content) && m.content.some(function (b) { return b.type === 'tool_use'; }); };
+  /* What's kept between page loads has to end on a finished answer. */
+  function chatTidy(list) { list = list.slice(); while (list.length && (list[list.length - 1].role !== 'assistant' || hasUse(list[list.length - 1]))) list.pop();
+    var plain = function (m) { return m && m.role === 'user' && typeof m.content === 'string'; };
+    while (list.length > 40 || JSON.stringify(list).length > 150000) { list.shift(); while (list.length && !plain(list[0])) list.shift(); }
+    return list; }
+  chat = chatTidy(chat);
+  function chatKeep() { if (!chatPending && !chatBusy) sess.set('sg-chat', JSON.stringify(chatTidy(chat))); }
+  function md(t) { return esc(t).replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>').replace(/^\s*[-•*] (.*)$/gm, '<span class="li">$1</span>').replace(/\n/g, '<br>').replace(/<\/span><br>/g, '</span>'); }
+  function chatBubbles() {
+    var out = [];
+    chat.forEach(function (m) {
+      var blocks = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : (m.content || []);
+      blocks.forEach(function (b) { if (b.type === 'text' && String(b.text).trim()) out.push(m.role === 'user' ? '<div class="cb me">' + esc(b.text).replace(/\n/g, '<br>') + '</div>' : '<div class="cb ai">' + md(b.text) + '</div>'); });
+    });
+    return out.join('');
+  }
+  /* A suggested change, in words the person can check before approving. */
+  function changeText(p) {
+    var a = p.input || {}, b = function (v) { return '<b>' + esc(v == null ? '' : v) + '</b>'; };
+    var todo = function (id) { var x = D.todos ? D.todos.items.concat(D.todos.asked).filter(function (i) { return i.id === id; })[0] : null; return b(x ? x.title : 'to-do ' + id); };
+    var sup = function (id) { var x = D.supplies.items.filter(function (i) { return i.id === id; })[0]; return x ? b(x.item) + ' (' + esc(x.location) + ')' : b('item ' + id); };
+    if (p.name === 'add_todo') return 'Add a to-do: ' + b(a.title) + ' for ' + esc((a.people || []).join(', ')) + (a.people && a.people.length > 1 ? ' (shared)' : '') + (a.repeats && a.repeats !== 'once' ? ', every ' + esc(a.repeats === 'weekly' ? 'week' : 'month') : '') + (a.due ? ', due ' + esc(fmtDate(a.due)) : '') + (a.detail ? '<br><span class="muted">' + esc(a.detail) + '</span>' : '');
+    if (p.name === 'set_todo_done') return (a.done ? 'Tick off ' : 'Untick ') + todo(a.id);
+    if (p.name === 'add_todo_note') return 'Add a note on ' + todo(a.id) + ':<br><span class="muted">' + esc(a.note) + '</span>';
+    if (p.name === 'add_supply') return 'Add ' + b(a.item) + ' to the supplies list at ' + esc(a.location) + (a.have ? ', count ' + esc(a.have) : '');
+    if (p.name === 'set_supply') return 'Change ' + sup(a.id) + ': ' + dots([a.have != null ? 'count to ' + esc(a.have) : '', a.note != null ? 'note to "' + esc(a.note) + '"' : '']);
+    if (p.name === 'supply_order_step') return ({ need: 'Flag to order: ', ordered: 'Mark as ordered: ', arrived: 'Mark as arrived: ', clear: 'Clear the order flag on ' })[a.step] + sup(a.id) + dots([a.qty ? ' ' + esc(a.qty) : '', a.cost ? '$' + esc(a.cost) : '']);
+    if (p.name === 'sort_bank_line') return 'Sort the bank line <span data-bankline="' + esc(a.id) + '">' + b(a.id) + '</span> into ' + b(a.group) + ' / ' + b(a.category) + (a.paid_to ? ', paid to ' + esc(a.paid_to) : '') + (a.same_text ? '<br><span class="muted">Also every unsorted line containing "' + esc(a.same_text) + '", and keep that as a rule.</span>' : '');
+    if (p.name === 'name_cleaner_payments') return 'Put the name ' + b(a.name) + ' on ' + plural((a.ids || []).length, 'cleaner payment');
+    return esc(p.name);
+  }
+  function openAssistant() {
+    if ($('#chatText')) chatDraft = $('#chatText').value;
+    var moneyRole = D.me.owner || D.me.bookkeeper;
+    var ideas = ['What needs my attention today?', 'Who owes the most, and for how long?', 'What\'s on the schedule tomorrow?', moneyRole ? 'Where did the money go this month?' : 'Which supplies need ordering?'];
+    var intro = '<p class="muted small" style="margin:0 0 10px">Ask about clients, visits, invoices, supplies or to-dos' + (moneyRole ? ', or spending' : '') + '. It reads what you can read in the hub. It can\'t change Jobber or contact anyone. Any change it suggests waits for your OK.</p>' +
+      '<div class="chips">' + ideas.map(function (q) { return '<button type="button" class="chip" data-ask="' + esc(q) + '">' + esc(q) + '</button>'; }).join('') + '</div>';
+    var pend = chatPending ? chatPending.pending.map(function (p) { var r = chatPending.results[p.id];
+      return '<div class="deep chg"><span class="eyebrow muted">Suggested change</span><p>' + changeText(p) + '</p>' + (r ? '<p class="muted small">' + esc(r.shown) + '</p>'
+        : '<div class="acts"><button type="button" class="tp-btn tp-sm" data-chgyes="' + esc(p.id) + '">Approve</button><button type="button" class="tp-btn tp-sm tp-ghost" data-chgno="' + esc(p.id) + '">Skip</button></div>') + '</div>'; }).join('') : '';
+    TG.sheet(TG.sheetHead('Ask Claude') + '<div class="chatlog" id="chatLog" aria-live="polite">' + (chat.length ? chatBubbles() : intro) + pend +
+      (chatBusy ? '<div class="cb ai wait"><span class="tp-mk tp-sm"></span><span>Looking that up…</span></div>' : '') +
+      (chatErr ? '<div class="tp-err" role="alert">' + esc(chatErr) + ' <button type="button" class="linkbtn" id="chatRetry">Try again</button></div>' : '') + '</div>' +
+      '<form id="chatForm"><label class="tp-label" for="chatText" style="position:absolute;left:-9999px">Your question</label><textarea class="tp-input" id="chatText" rows="2" maxlength="2000" placeholder="Ask a question">' + esc(chatDraft) + '</textarea>' +
+      '<div class="acts"><button type="submit" class="tp-btn" id="chatSend"' + (chatBusy ? ' disabled' : '') + '>Send</button>' + (chat.length ? '<button type="button" class="tp-btn tp-ghost" id="chatNew">New chat</button>' : '') + '</div></form>', function () { chatOpen = false; });
+    chatOpen = true;
+    var log = $('#chatLog'); log.scrollTop = log.scrollHeight;
+    $('#chatForm').addEventListener('submit', function (e) { e.preventDefault(); var v = $('#chatText').value.trim(); if (v && !chatBusy) { $('#chatText').value = ''; chatDraft = ''; chatSend(v); } });
+    $('#chatText').addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#chatSend').click(); } });
+    $$('#chatLog [data-ask]').forEach(function (b) { b.addEventListener('click', function () { chatSend(b.dataset.ask); }); });
+    $$('#chatLog [data-chgyes]').forEach(function (b) { b.addEventListener('click', function () { b.disabled = true; b.innerHTML = '<span class="tp-mk tp-sm tp-white"></span>'; chatDecide(b.dataset.chgyes, true); }); });
+    $$('#chatLog [data-chgno]').forEach(function (b) { b.addEventListener('click', function () { chatDecide(b.dataset.chgno, false); }); });
+    if ($('#chatRetry')) $('#chatRetry').addEventListener('click', chatGo);
+    if ($('#chatNew')) $('#chatNew').addEventListener('click', function () { chat = []; chatPending = null; chatErr = ''; chatBusy = false; sess.set('sg-chat', '[]'); openAssistant(); });
+    $$('#chatLog [data-bankline]').forEach(function (el) { call('getBankLine', [el.dataset.bankline]).then(function (j) { var t = JSON.parse(j); if (t && el.isConnected) el.innerHTML = '<b>' + esc(t.desc) + '</b> (' + esc(fmtDate(t.date)) + ', ' + money(t.amount, true) + ')'; }).catch(function () {}); });
+  }
+  function chatRedraw() { if (chatOpen && $('#chatLog')) openAssistant(); }
+  function chatSend(text) {
+    var last = chat[chat.length - 1];
+    if (chatPending) {   // a new question while changes wait: they count as skipped
+      chat.push({ role: 'user', content: chatPending.partial.concat(chatPending.pending.map(function (p) { var r = chatPending.results[p.id]; return { type: 'tool_result', tool_use_id: p.id, content: r ? r.text : 'The person moved on without approving. Nothing was changed.' }; })).concat([{ type: 'text', text: text }]) });
+      chatPending = null;
+    } else if (last && last.role === 'user' && typeof last.content === 'string') last.content = text;   // the last one never got an answer
+    else chat.push({ role: 'user', content: text });
+    chatGo();
+  }
+  function chatGo() {
+    chatBusy = true; chatErr = ''; chatRedraw();
+    call('askAssistant', [chat]).then(function (j) {
+      var r = JSON.parse(j); chat = chat.concat(r.messages || []); chatBusy = false;
+      if (r.pending && r.pending.length) chatPending = { pending: r.pending, partial: r.partial || [], results: {}, saved: false };
+      chatKeep(); chatRedraw();
+    }).catch(function (e) { chatBusy = false; chatErr = (e && e.message) || 'The assistant didn\'t answer.'; chatRedraw(); });
+  }
+  function chatDecide(id, yes) {
+    var P = chatPending; if (!P || P.results[id]) return;
+    var p = P.pending.filter(function (x) { return x.id === id; })[0]; if (!p) return;
+    var fin = function (text, shown, ok) {
+      P.results[id] = { text: text, shown: shown }; if (ok) P.saved = true;
+      if (Object.keys(P.results).length < P.pending.length) return chatRedraw();
+      chat.push({ role: 'user', content: P.partial.concat(P.pending.map(function (x) { return { type: 'tool_result', tool_use_id: x.id, content: P.results[x.id].text }; })) });
+      chatPending = null; SPEND = null;
+      if (P.saved) load('getHubData').catch(function () {});
+      chatGo();
+    };
+    if (!yes) return fin('The person tapped Skip. Nothing was changed.', 'Skipped.');
+    call('runAssistantChange', [p.name, p.input]).then(function () { fin('Saved.', 'Saved.', true); }, function (e) { fin('It did not save: ' + ((e && e.message) || 'unknown error'), 'Didn\'t save: ' + ((e && e.message) || 'unknown error')); });
   }
   /* Owner and bookkeeper: how far along each person's plan items are. Counts only. */
   function planCard() {
@@ -861,7 +1052,7 @@ body.gated #app,body.gated>.nav{display:none}
   }
   /* Notes on a to-do: who, when, what. Anyone who can see the item can add one; you can delete your own. */
   function openTodoNotes(id) {
-    var x = ((D.todos && D.todos.items) || []).filter(function (i) { return i.id === id; })[0]; if (!x) return;
+    var x = (D.todos ? D.todos.items.concat(D.todos.asked) : []).filter(function (i) { return i.id === id; })[0]; if (!x) return;
     var draw = function (notes, err, draft) {
       TG.sheet(TG.sheetHead('Notes', esc(x.title)) +
         '<div id="tnList">' + (notes === null ? TP.loading('Loading notes…') : notes.length ? notes.map(function (n) {
@@ -1717,6 +1908,7 @@ body.gated #app,body.gated>.nav{display:none}
     st.innerHTML = '<span class="syncdot' + (stale ? ' bad' : '') + '"></span><span>' + (stale ? 'Jobber data is from ' + esc(ago(D.updated)) + '. The automatic copy may have stopped.' : 'Updated ' + esc(ago(D.updated))) + '</span>';
     st.title = new Date(D.updated).toLocaleString();
     $('#who').textContent = D.me.name || '';
+    setBell(); var cb = $('#chatBtn'); cb.hidden = !D.chatUrl; if (D.chatUrl) cb.href = safeUrl(D.chatUrl);
     setBadge('more', D.inquiries.requests.filter(isNewReq).length);
     setBadge('supplies', D.supplies.low);
     setBadge('money', D.me.bookkeeper ? D.expenses.inbox.length : 0);
@@ -1735,6 +1927,8 @@ body.gated #app,body.gated>.nav{display:none}
     if (!t.closest) return;
     var tb = t.closest('[data-tab]'); if (tb) { goTab(tb.dataset.tab); return; }
     var tn = t.closest('[data-todonote]'); if (tn) { openTodoNotes(tn.dataset.todonote); return; }
+    if (t.closest('[data-todoadd]')) { todoForm(null); return; }
+    var te = t.closest('[data-todoedit]'); if (te) { todoForm(te.dataset.todoedit); return; }
     var ci = t.closest('[data-clientid]'); if (ci) { openClientPage(ci.dataset.clientid); return; }
     var ck = t.closest('[data-clientkind]'); if (ck) { clientKind = ck.dataset.clientkind; clientQ = ''; renderClients(); return; }
     if (t.closest('[data-clientretry]')) { clientErr = ''; loadClients(); return; }
@@ -1788,7 +1982,6 @@ body.gated #app,body.gated>.nav{display:none}
   /* ---------- look ---------- */
   function setTheme(t, save) {
     document.documentElement.setAttribute('data-theme', t);
-    var b = $('#themeBtn'); b.title = t === 'dark' ? 'Light mode' : 'Dark mode'; b.setAttribute('aria-label', b.title); b.setAttribute('aria-pressed', t === 'dark');
     var m = document.querySelector('meta[name=theme-color]'); if (m) m.setAttribute('content', t === 'dark' ? '#0A120D' : '#16261C');
     if (save) store.set('sg-theme', t);
   }
@@ -1896,7 +2089,8 @@ body.gated #app,body.gated>.nav{display:none}
   }
   buildNav();
   setTheme(document.documentElement.getAttribute('data-theme') || 'light', false);
-  $('#themeBtn').addEventListener('click', function () { setTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark', true); });
+  $('#bellBtn').addEventListener('click', function () { if (D) openNotices(); });
+  $('#askBtn').addEventListener('click', function () { if (D) openAssistant(); });
   $('#menuBtn').addEventListener('click', openSettings);
   $('#refreshBtn').addEventListener('click', refresh);
   var savedCompact = store.get('sg-compact');
