@@ -1,0 +1,318 @@
+/* Sage Grove Hub: sign-in and data.
+   This file holds no data and no secrets. The address and key below only let the page ask;
+   the database decides what each signed-in person may read. */
+(function () {
+  'use strict';
+  var CFG = {
+    url: 'https://gshpvmuwjpgzmxjqiewp.supabase.co',
+    key: 'sb_publishable_fVMD-KLmh2KqUX6t446dCQ_-SAspNaR',
+    tz: 'America/New_York',
+    version: '2026.11.28.1',
+    graceMin: 10,
+    showArrivals: false, // clock-in checks per person stay off: cleaners are independent contractors
+  };
+  var sb = window.HUBFAKE || window.supabase.createClient(CFG.url, CFG.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'sg-hub-auth' } });
+  var DAY = 864e5;
+
+  /* ---------- dates, always in the business's time zone ---------- */
+  function parts(d, opts) { var o = {}; new Intl.DateTimeFormat('en-US', Object.assign({ timeZone: CFG.tz }, opts)).formatToParts(d).forEach(function (p) { o[p.type] = p.value; }); return o; }
+  function ymd(d) { var p = parts(d, { year: 'numeric', month: '2-digit', day: '2-digit' }); return p.year + '-' + p.month + '-' + p.day; }
+  function clock(d) { return new Intl.DateTimeFormat('en-US', { timeZone: CFG.tz, hour: 'numeric', minute: '2-digit', hour12: true }).format(d); }
+  function dayLabel(d) { return new Intl.DateTimeFormat('en-US', { timeZone: CFG.tz, weekday: 'long', month: 'short', day: 'numeric' }).format(d); }
+  /* How far the zone is from UTC at that moment, in ms (negative in the Americas). */
+  function offsetAt(d) {
+    var p = parts(d, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
+    return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - Math.floor(d.getTime() / 1000) * 1000;
+  }
+  /* Midnight at the start of a yyyy-MM-dd day in the business's zone. Right across daylight-saving changes. */
+  function localMidnight(s) {
+    var a = s.split('-').map(Number), utc = Date.UTC(a[0], a[1] - 1, a[2]);
+    var guess = new Date(utc - offsetAt(new Date(utc + 12 * 36e5)));
+    return new Date(utc - offsetAt(guess));
+  }
+  function addDays(d, n) { var a = ymd(d).split('-').map(Number), x = new Date(Date.UTC(a[0], a[1] - 1, a[2] + n)); return localMidnight(x.toISOString().slice(0, 10)); }
+  function startOfWeek(d) { var wd = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 7 }[parts(d, { weekday: 'short' }).weekday]; return addDays(d, -(wd - 1)); }
+  function num(x) { return Number(x) || 0; }
+  function round(x) { return Math.round(num(x) * 100) / 100; }
+  function time(v) { var d = v ? new Date(v) : null; return d && !isNaN(d) ? d.getTime() : 0; }
+  function pastDate(v) { return v && time(v) && time(v) <= Date.now() ? v : ''; }
+
+  /* ---------- Jobber payments: what kind, and when it should reach the bank ---------- */
+  function method(t) {
+    t = String(t || '');
+    if (/CreditCard|Card/i.test(t)) return 'Card';
+    if (/ACH/i.test(t)) return 'Bank transfer';
+    if (/Cash/i.test(t)) return 'Cash';
+    if (/Check/i.test(t)) return 'Check';
+    if (/Venmo/i.test(t)) return 'Venmo';
+    if (/Refund/i.test(t)) return 'Refund';
+    return 'Other';
+  }
+  function viaJobber(t) { return /^JobberPayments/i.test(String(t || '')); }
+  function bankClosed(d) {
+    var w = d.getUTCDay(), m = d.getUTCMonth() + 1, day = d.getUTCDate(), y = d.getUTCFullYear();
+    if (w === 0 || w === 6) return true;
+    var nth = Math.ceil(day / 7), lastWeek = day + 7 > new Date(Date.UTC(y, m, 0)).getUTCDate();
+    var fixed = function (mm, dd) { return m === mm && (day === dd || (day === dd + 1 && w === 1) || (day === dd - 1 && w === 5)); };
+    if (fixed(1, 1) || (m === 12 && day === 31 && w === 5) || fixed(6, 19) || fixed(7, 4) || fixed(11, 11) || fixed(12, 25)) return true;
+    if (w === 1 && ((m === 1 && nth === 3) || (m === 2 && nth === 3) || (m === 5 && lastWeek) || (m === 9 && nth === 1) || (m === 10 && nth === 2))) return true;
+    return w === 4 && m === 11 && nth === 4;
+  }
+  function bankDay(iso, n) { var d = new Date(iso + 'T12:00:00Z'); while (n > 0) { d = new Date(d.getTime() + DAY); if (!bankClosed(d)) n--; } return d.toISOString().slice(0, 10); }
+  /* An ESTIMATE: Jobber says payouts take 2 to 4 business days, so cards count as 2 and bank transfers as 4. Before Jobber's fees. */
+  function bankSection(recent, rows, now) {
+    var today = ymd(now);
+    var eta = function (date, m) { return date ? bankDay(ymd(new Date(date)), m === 'Bank transfer' ? 4 : 2) : ''; };
+    var groups = {};
+    recent.forEach(function (p) {
+      if (!p.jp) { p.state = p.refund ? '' : 'hand'; return; }
+      p.eta = eta(p.date, p.method);
+      p.state = p.eta > today ? 'way' : 'bank';
+      if (p.state !== 'way') return;
+      var g = groups[p.eta] = groups[p.eta] || { date: p.eta, amount: 0, n: 0, items: [] };
+      g.amount += p.amount; g.n++;
+      g.items.push({ client: p.client || '', amount: round(p.amount), method: p.method, invoice: p.invoice || '', paid: ymd(new Date(p.date)) });
+    });
+    var upcoming = Object.keys(groups).sort().map(function (k) { groups[k].amount = round(groups[k].amount); return groups[k]; }).filter(function (g) { return g.amount > 0.005; });
+    var weekStart = ymd(startOfWeek(now)), monthStart = today.slice(0, 8) + '01', week = 0, month = 0;
+    rows.forEach(function (p) {
+      if (!viaJobber(p.record_type)) return;
+      var e = eta(p.entry_date, method(p.record_type));
+      if (!e || e > today) return;
+      var a = (p.adjustment_type === 'REFUND' ? -1 : 1) * num(p.amount);
+      if (e >= monthStart) month += a;
+      if (e >= weekStart) week += a;
+    });
+    var weekAgo = ymd(addDays(now, -7));
+    var hand = recent.filter(function (p) { return p.state === 'hand' && ymd(new Date(p.date)) >= weekAgo; });
+    return { estimate: true, onWay: round(upcoming.reduce(function (s, g) { return s + g.amount; }, 0)), upcoming: upcoming,
+      landedWeek: round(week), landedMonth: round(month), hand: { n: hand.length, t: round(hand.reduce(function (s, p) { return s + p.amount; }, 0)) } };
+  }
+
+  /* ---------- schedule, arrivals, hours ---------- */
+  function arrivals(v, entries, now) {
+    var crew = v.assigned_names || [];
+    if (!CFG.showArrivals || v.all_day || !v.start_at || !crew.length) return [];
+    var start = time(v.start_at), day = ymd(new Date(v.start_at)), on = v.time_entry_ids || [];
+    return crew.map(function (name) {
+      var ins = entries.filter(function (e) { return e.user_name === name && on.indexOf(e.id) >= 0; });
+      if (!ins.length) ins = entries.filter(function (e) { return e.user_name === name && v.job_number != null && e.job_number === v.job_number && ymd(new Date(e.start_at)) === day; });
+      if (ins.length) {
+        var mins = Math.round((Math.min.apply(null, ins.map(function (e) { return time(e.start_at); })) - start) / 60000);
+        return { name: name, minutesLate: Math.max(0, mins), status: mins > CFG.graceMin ? 'late' : 'on_time' };
+      }
+      return { name: name, minutesLate: null, status: now.getTime() > start + CFG.graceMin * 60000 ? 'no_clockin' : 'upcoming' };
+    });
+  }
+  function scheduleSection(visits, entries, now) {
+    var todayKey = ymd(now);
+    var items = visits.filter(function (v) { return v.start_at; }).map(function (v) {
+      var end = v.end_at ? new Date(v.end_at) : null;
+      return { day: ymd(new Date(v.start_at)), time: v.all_day ? 'Any time' : clock(new Date(v.start_at)), endTime: (!v.all_day && end) ? clock(end) : '',
+        start: v.start_at, client: v.client_name || '', title: v.title || v.job_title || '', num: v.job_number, url: v.job_web_uri || '',
+        crew: (v.assigned_names || []).filter(String), done: !!v.is_complete, arrivals: arrivals(v, entries, now), late: !!(!v.is_complete && end && end < now) };
+    }).sort(function (a, b) { return time(a.start) - time(b.start); });
+    var upcoming = items.filter(function (i) { return i.day >= todayKey; }), byDay = {};
+    upcoming.forEach(function (i) { (byDay[i.day] = byDay[i.day] || []).push(i); });
+    var out = { ok: true, today: byDay[todayKey] || [], late: items.filter(function (i) { return i.late && i.day < todayKey; }),
+      pastVisits: items.filter(function (i) { return i.day < todayKey; }),
+      days: Object.keys(byDay).sort().map(function (k) { return { date: k, label: k === todayKey ? 'Today' : dayLabel(new Date(localMidnight(k).getTime() + 12 * 36e5)), visits: byDay[k] }; }),
+      weekCount: upcoming.length, truncated: false, grace: CFG.graceMin };
+    var per = {};
+    out.pastVisits.concat(out.today).forEach(function (v) { (v.arrivals || []).forEach(function (a) {
+      if (a.status === 'upcoming') return;
+      var p = per[a.name] = per[a.name] || { name: a.name, visits: 0, onTime: 0, late: 0, noClockIn: 0, lateMinutes: 0, worst: null };
+      p.visits++;
+      if (a.status === 'on_time') p.onTime++;
+      if (a.status === 'no_clockin') p.noClockIn++;
+      if (a.status === 'late') { p.late++; p.lateMinutes += a.minutesLate; if (!p.worst || a.minutesLate > p.worst.minutes) p.worst = { minutes: a.minutesLate, client: v.client, day: v.day }; }
+    }); });
+    out.arrivals = Object.keys(per).map(function (k) { var p = per[k]; return { name: p.name, visits: p.visits, onTime: p.onTime, late: p.late, noClockIn: p.noClockIn, avgLate: p.late ? Math.round(p.lateMinutes / p.late) : 0, worst: p.worst }; })
+      .sort(function (a, b) { return b.late - a.late || b.noClockIn - a.noClockIn || a.name.localeCompare(b.name); });
+    return out;
+  }
+  function hoursSection(entries, now) {
+    var thisMon = startOfWeek(now), lastMon = addDays(thisMon, -7), nextMon = addDays(thisMon, 7);
+    var secs = function (e) { return e.seconds ? num(e.seconds) : (e.start_at ? Math.max(0, ((e.end_at ? time(e.end_at) : now.getTime()) - time(e.start_at)) / 1000) : 0); };
+    var sum = function (from, to) {
+      var per = {};
+      entries.filter(function (e) { var t = time(e.start_at); return t >= from.getTime() && t < to.getTime(); }).forEach(function (e) {
+        var name = e.user_name || 'Unassigned', p = per[name] = per[name] || { name: name, seconds: 0, entries: 0, unapproved: 0 };
+        p.seconds += secs(e); p.entries++; if (!e.approved) p.unapproved++;
+      });
+      return Object.keys(per).map(function (k) { var p = per[k]; return { name: p.name, hours: Math.round(p.seconds / 36) / 100, entries: p.entries, unapproved: p.unapproved }; }).sort(function (a, b) { return b.hours - a.hours; });
+    };
+    var last = sum(lastMon, thisMon), cur = sum(thisMon, nextMon), total = function (a) { return Math.round(a.reduce(function (s, p) { return s + p.hours; }, 0) * 100) / 100; }, inNow = {};
+    entries.filter(function (e) { return e.ticking; }).forEach(function (e) { if (e.user_name) inNow[e.user_name] = 1; });
+    return { ok: true, lastWeek: { from: lastMon.toISOString(), people: last, total: total(last), unapproved: last.reduce(function (s, p) { return s + p.unapproved; }, 0) },
+      thisWeek: { from: thisMon.toISOString(), people: cur, total: total(cur) }, clockedIn: Object.keys(inNow) };
+  }
+
+  /* ---------- who owes ---------- */
+  function collectSection(open, contacts, now) {
+    var by = {}, info = {};
+    contacts.forEach(function (c) { info[c.id] = c; });
+    open.filter(function (i) { return ['past_due', 'awaiting_payment', 'sent_not_due'].indexOf(i.status) >= 0 && num(i.balance) > 0.005; }).forEach(function (i) {
+      var key = String(i.client_id || i.client_name || 'unknown'), c0 = info[i.client_id] || {};
+      var c = by[key] = by[key] || { key: key, name: String(i.client_name || c0.name || 'Client'), email: String(c0.email || ''), phone: String(c0.phone || ''), url: String(c0.web_uri || ''),
+        total: 0, pastDue: 0, notDue: 0, oldest: 0, n: 0, buckets: [0, 0, 0, 0, 0], invoices: [], lastContact: null };
+      var late = i.status === 'past_due', days = late && time(i.due_date) ? Math.max(0, Math.floor((now.getTime() - time(i.due_date)) / DAY)) : 0, bal = num(i.balance);
+      c.total += bal; c.n++;
+      if (late) { c.pastDue += bal; c.oldest = Math.max(c.oldest, days); c.buckets[days <= 30 ? 1 : days <= 60 ? 2 : days <= 90 ? 3 : 4] += bal; }
+      else { c.notDue += bal; c.buckets[0] += bal; }
+      c.invoices.push({ num: i.invoice_number, amount: round(bal), due: i.due_date, daysLate: late ? days : null, url: String(i.web_uri || '') });
+    });
+    var clients = Object.keys(by).map(function (k) { var c = by[k]; c.total = round(c.total); c.pastDue = round(c.pastDue); c.notDue = round(c.notDue); c.buckets = c.buckets.map(round);
+      c.invoices.sort(function (a, b) { return (b.daysLate || 0) - (a.daysLate || 0); }); c.invoices = c.invoices.slice(0, 40); return c; })
+      .sort(function (a, b) { return b.pastDue - a.pastDue || b.total - a.total; });
+    var tot = function (f) { return round(clients.reduce(function (s, c) { return s + f(c); }, 0)); };
+    return { clients: clients.slice(0, 150), total: tot(function (c) { return c.total; }), pastDue: tot(function (c) { return c.pastDue; }),
+      buckets: [0, 1, 2, 3, 4].map(function (i) { return tot(function (c) { return c.buckets[i]; }); }) };
+  }
+
+  /* ---------- one read of everything the page shows ---------- */
+  function ask(q, what) { return q.then(function (r) { if (r.error) throw new Error((what || 'The hub') + ' didn\'t load: ' + r.error.message); return r.data || []; }); }
+  function buildData() {
+    var now = new Date(), today0 = localMidnight(ymd(now)), mon = startOfWeek(now);
+    var iso = function (d) { return d.toISOString(); };
+    return Promise.all([
+      ask(sb.rpc('whoami'), 'Your account'),
+      ask(sb.rpc('team_names'), 'The team list'),
+      ask(sb.rpc('hub_cash_months', { p_months: 12 }), 'Money in'),
+      ask(sb.from('jobber_payments').select('id,record_type,adjustment_type,amount,entry_date,invoice_id,invoice_number,client_name').in('adjustment_type', ['PAYMENT', 'DEPOSIT', 'REFUND']).gte('entry_date', iso(new Date(now.getTime() - 50 * DAY))).order('entry_date', { ascending: false }).limit(1000), 'Payments'),
+      ask(sb.from('jobber_invoices').select('id,invoice_number,status,client_id,client_name,issued_date,due_date,total,balance,created_at,web_uri').in('status', ['past_due', 'awaiting_payment', 'sent_not_due', 'draft']).limit(1000), 'Invoices'),
+      ask(sb.from('jobber_invoices').select('id,invoice_number,status,client_id,client_name,issued_date,due_date,total,balance,created_at,web_uri').eq('status', 'paid').gt('balance', 0.005).limit(200), 'Invoices'),
+      ask(sb.from('jobber_jobs').select('job_number,title,status,client_name,completed_at,end_at,done_uninvoiced_total,done_uninvoiced_visits,web_uri').gt('done_uninvoiced_total', 0.005).limit(500), 'Jobs'),
+      ask(sb.from('jobber_requests').select('title,status,client_name,contact_name,source,created_at,web_uri').limit(200), 'Requests'),
+      ask(sb.from('jobber_quotes').select('quote_number,title,status,client_name,sent_at,created_at,web_uri').in('status', ['awaiting_response', 'changes_requested', 'draft']).limit(200), 'Quotes'),
+      ask(sb.from('jobber_clients').select('name,lead_source,created_at,web_uri').eq('is_lead', true).not('is_archived', 'is', true).gte('created_at', iso(new Date(now.getTime() - 60 * DAY))).limit(100), 'Leads'),
+      ask(sb.from('jobber_visits').select('id,title,start_at,end_at,all_day,is_complete,client_name,job_number,job_title,job_web_uri,assigned_names,time_entry_ids').gte('start_at', iso(addDays(today0, -7))).lt('start_at', iso(addDays(today0, 8))).order('start_at').limit(1000), 'The schedule'),
+      ask(sb.from('jobber_time_entries').select('id,start_at,end_at,seconds,approved,ticking,user_name,job_number').gte('start_at', iso(addDays(mon, -7))).lt('start_at', iso(addDays(mon, 7))).limit(1000), 'Time entries'),
+      ask(sb.rpc('jobber_sync_status'), 'The Jobber status'),
+    ]).then(function (r) {
+      var me = r[0][0], team = r[1], months = r[2], pay = r[3], open = r[4], paidBal = r[5], jobs = r[6], reqs = r[7], quotes = r[8], leads = r[9], visits = r[10], entries = r[11], sync = r[12];
+      if (!me) { var e = new Error('not-on-list'); e.code = 'not-on-list'; throw e; }
+      var recentRows = pay.filter(function (p) { return time(p.entry_date) >= now.getTime() - 21 * DAY; });
+      var invIds = recentRows.map(function (p) { return p.invoice_id; }).filter(Boolean).filter(function (x, i, a) { return a.indexOf(x) === i; }).slice(0, 150);
+      var clientIds = open.map(function (i) { return i.client_id; }).filter(Boolean).filter(function (x, i, a) { return a.indexOf(x) === i; }).slice(0, 150);
+      return Promise.all([
+        invIds.length ? ask(sb.from('jobber_invoices').select('id,subject,job_title,web_uri').in('id', invIds), 'Invoices') : [],
+        clientIds.length ? ask(sb.from('jobber_clients').select('id,name,email,phone,web_uri').in('id', clientIds), 'Clients') : [],
+      ]).then(function (x) {
+        var invInfo = {}; x[0].forEach(function (i) { invInfo[i.id] = i; });
+        var recent = recentRows.map(function (p) { var i = invInfo[p.invoice_id] || {}, refund = p.adjustment_type === 'REFUND';
+          return { date: p.entry_date, amount: (refund ? -1 : 1) * num(p.amount), refund: refund, method: method(p.record_type), jp: viaJobber(p.record_type),
+            client: p.client_name || '', invoice: p.invoice_number || '', what: i.subject || i.job_title || '', url: i.web_uri || '' }; }).slice(0, 40);
+        var money = me.role === 'owner' || me.role === 'bookkeeper';
+        var bank = money ? bankSection(recent, pay, now) : null;
+        var last30 = pay.filter(function (p) { return time(p.entry_date) >= now.getTime() - 30 * DAY; }).reduce(function (s, p) { return s + (p.adjustment_type === 'REFUND' ? -1 : 1) * num(p.amount); }, 0);
+        var mlist = months.map(function (m) { return { m: m.month, t: round(m.total) }; }), nM = mlist.length;
+        var grp = function (rows, f) { return { n: rows.length, t: round(rows.reduce(function (s, x) { return s + num(x[f]); }, 0)) }; };
+        var invItem = function (i) { return { num: i.invoice_number, client: i.client_name, amount: num(i.balance) || num(i.total), due: i.due_date, issued: i.issued_date, created: i.created_at, url: i.web_uri || '',
+          daysLate: (i.status === 'past_due' && time(i.due_date)) ? Math.max(0, Math.floor((now.getTime() - time(i.due_date)) / DAY)) : null }; };
+        var pastDue = open.filter(function (i) { return i.status === 'past_due'; }), awaiting = open.filter(function (i) { return i.status === 'awaiting_payment' || i.status === 'sent_not_due'; }), drafts = open.filter(function (i) { return i.status === 'draft'; });
+        var live = jobs.filter(function (j) { return j.status !== 'archived'; }).map(function (j) { return { num: j.job_number, title: j.title, client: j.client_name, amount: num(j.done_uninvoiced_total), visits: num(j.done_uninvoiced_visits),
+          lastDate: pastDate(j.completed_at) || pastDate(j.end_at) || '', status: j.status, url: j.web_uri || '' }; }).sort(function (a, b) { return b.amount - a.amount; });
+        var archived = jobs.filter(function (j) { return j.status === 'archived'; }).reduce(function (s, j) { return s + num(j.done_uninvoiced_total); }, 0);
+        var byNew = function (a, b) { return time(b.created) - time(a.created); };
+        var lastSync = {}; sync.forEach(function (s) { lastSync[s.name] = s.last_copied; });
+        var newest = sync.map(function (s) { return s.last_copied; }).filter(Boolean).sort().pop();
+        var keeper = team.filter(function (p) { return p.role === 'bookkeeper'; })[0];
+        var D = {
+          updated: newest || now.toISOString(), built: CFG.version, version: CFG.version, url: '', lastSync: lastSync,
+          me: { name: me.name, role: me.role, bookkeeper: me.role === 'bookkeeper', owner: me.role === 'owner', bookkeeperName: keeper ? keeper.name : '' },
+          cash: money ? { thisMonth: nM ? mlist[nM - 1].t : 0, lastMonth: nM > 1 ? mlist[nM - 2].t : 0, last30: round(last30), months: mlist, recent: recent, bank: bank } : { hidden: true, months: [], recent: [], bank: null },
+          owed: { pastDue: Object.assign(grp(pastDue, 'balance'), { list: pastDue.map(invItem).sort(function (a, b) { return b.daysLate - a.daysLate; }) }),
+            awaiting: Object.assign(grp(awaiting, 'balance'), { list: awaiting.map(invItem) }),
+            paidWithBalance: Object.assign(grp(paidBal, 'balance'), { list: paidBal.map(invItem) }) },
+          unbilled: { drafts: Object.assign(grp(drafts, 'total'), { list: drafts.map(invItem) }),
+            jobs: { n: live.length, t: round(live.reduce(function (s, j) { return s + j.amount; }, 0)), list: live.slice(0, 80), ready: true }, archivedJobsTotal: round(archived) },
+          inquiries: {
+            requests: reqs.filter(function (q) { return ['converted', 'archived', 'completed'].indexOf(q.status) < 0; }).map(function (q) { return { title: q.title, client: q.client_name || q.contact_name, status: q.status, created: q.created_at, source: q.source, url: q.web_uri || '' }; }).sort(byNew),
+            quotes: quotes.map(function (q) { return { num: q.quote_number, title: q.title, client: q.client_name, status: q.status, sent: q.sent_at, created: q.created_at, url: q.web_uri || '' }; }).sort(byNew),
+            leads: leads.map(function (c) { return { name: c.name, source: c.lead_source, created: c.created_at, url: c.web_uri || '' }; }).sort(byNew).slice(0, 20) },
+          schedule: scheduleSection(visits, entries, now), hours: hoursSection(entries, now), collect: collectSection(open, x[1], now),
+          hiring: { summary: null, links: {} }, email: {}, expenses: {}, supplies: {}, todos: null, books: null, jobHours: null,
+          links: [{ group: 'Jobber', label: 'Jobber', url: 'https://secure.getjobber.com/', note: 'Schedule, clients, invoices' },
+            { group: 'Hiring', label: 'Indeed for Employers', url: 'https://employers.indeed.com/', note: 'Job posts and candidates' },
+            { group: 'Google', label: 'Gmail', url: 'https://mail.google.com/', note: '' },
+            { group: 'Google', label: 'Calendar', url: 'https://calendar.google.com/', note: '' }],
+        };
+        return D;
+      });
+    });
+  }
+
+  /* The page calls these by name, as it did on the old hub. Anything not moved over yet says so plainly. */
+  var LATER = { saveSupply: 'Supplies', setSupplyCell: 'Supplies', submitExpense: 'Expenses', setExpenseStatus: 'Expenses', setTodoDone: 'To-dos', logReminder: 'Reminder notes', getBankRows: 'Spending', getJobHours: 'Job timing', installUpdate: 'Updates' };
+  window.HUBCALL = function (fn) {
+    if (fn === 'getHubData' || fn === 'refreshNow') return buildData().then(function (d) { return JSON.stringify(d); }).catch(function (e) {
+      if (e && e.code === 'not-on-list') { gate('nolist'); throw new Error('This email isn\'t on the hub\'s list.'); }
+      if (/JWT|token|401|not authenticated/i.test(String(e && e.message))) { gate('email'); }
+      throw e;
+    });
+    return Promise.reject(new Error((LATER[fn] || 'That') + ' hasn\'t moved to the new hub yet. Use the old hub for it for now.'));
+  };
+
+  /* ---------- sign-in: a 6-digit code by email, no password ---------- */
+  var ready = null, email = '';
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function el(id) { return document.getElementById(id); }
+  function gate(step, msg) {
+    var g = el('gate'); if (!g) return;
+    if (!step) { g.hidden = true; g.innerHTML = ''; document.body.classList.remove('gated'); return; }
+    document.body.classList.add('gated'); g.hidden = false;
+    var logo = document.querySelector('.tp-brand img');
+    var head = '<div class="gatebox glass pad"><div class="gatelogo"><img alt="Sage Grove Housekeeping" src="' + (logo ? logo.src : '') + '"></div>';
+    var err = '<div class="tp-err" id="gErr" role="alert"' + (msg ? '' : ' hidden') + '>' + esc(msg || '') + '</div>';
+    if (step === 'wait') g.innerHTML = head + '<p class="gatep">Opening the hub…</p></div>';
+    else if (step === 'email') g.innerHTML = head + '<h2 class="gateh">Sign in</h2><p class="gatep">Type your email and we\'ll send you a 6-digit code. No password.</p>' +
+      '<form id="gForm" novalidate><label class="tp-label" for="gEmail">Email</label><input class="tp-input" id="gEmail" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" value="' + esc(email) + '">' + err +
+      '<div class="acts"><button type="submit" class="tp-btn tp-block" id="gGo">Send my code</button></div></form></div>';
+    else if (step === 'code') g.innerHTML = head + '<h2 class="gateh">Check your email</h2><p class="gatep">We sent a 6-digit code to <b>' + esc(email) + '</b>. It can take a minute. Look in spam too.</p>' +
+      '<form id="gForm" novalidate><label class="tp-label" for="gCode">Code</label><input class="tp-input gcode" id="gCode" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="000000">' + err +
+      '<div class="acts"><button type="submit" class="tp-btn tp-block" id="gGo">Sign in</button></div>' +
+      '<div class="gatelinks"><button type="button" id="gAgain">Send a new code</button><button type="button" id="gBack">Different email</button></div></form></div>';
+    else if (step === 'nolist') g.innerHTML = head + '<h2 class="gateh">Not on the list yet</h2><p class="gatep">You\'re signed in' + (email ? ' as <b>' + esc(email) + '</b>' : '') + ', but this email isn\'t on the Sage Grove Hub list. Ask the owner to add it, then come back.</p>' +
+      '<div class="acts"><button type="button" class="tp-btn tp-ghost tp-block" id="gOut">Sign out</button></div></div>';
+    var f = el('gForm'); if (f) f.addEventListener('submit', function (ev) { ev.preventDefault(); step === 'email' ? send() : verify(); });
+    if (el('gAgain')) el('gAgain').onclick = function () { send(true); };
+    if (el('gBack')) el('gBack').onclick = function () { gate('email'); };
+    if (el('gOut')) el('gOut').onclick = signOut;
+    var first = el('gEmail') || el('gCode'); if (first) setTimeout(function () { first.focus(); }, 60);
+  }
+  function busy(on, text) { var b = el('gGo'); if (!b) return; b.disabled = on; if (on) { b.dataset.t = b.textContent; b.innerHTML = '<span class="tp-mk tp-sm tp-white"></span>'; } else b.textContent = text || b.dataset.t || 'OK'; }
+  function fail(m) { var e = el('gErr'); if (e) { e.hidden = false; e.textContent = m; } }
+  function send(again) {
+    var v = again ? email : String((el('gEmail') || {}).value || '').trim().toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) return fail('That doesn\'t look like an email address.');
+    email = v; busy(true);
+    sb.auth.signInWithOtp({ email: v, options: { shouldCreateUser: true } }).then(function (r) {
+      if (r.error) { busy(false); return fail(/rate|seconds|too many/i.test(r.error.message) ? 'Too many tries. Wait a minute, then send a new code.' : 'The code didn\'t send: ' + r.error.message); }
+      gate('code'); if (again && el('gErr')) { el('gErr').hidden = false; el('gErr').className = 'tp-okmsg'; el('gErr').textContent = 'New code sent.'; }
+    });
+  }
+  function verify() {
+    var code = String((el('gCode') || {}).value || '').replace(/\D/g, '');
+    if (code.length < 6) return fail('Type the 6-digit code from the email.');
+    busy(true);
+    sb.auth.verifyOtp({ email: email, token: code, type: 'email' }).then(function (r) {
+      if (r.error || !r.data || !r.data.session) { busy(false); return fail('That code didn\'t work or has expired. Send a new one.'); }
+      enter();
+    });
+  }
+  function enter() { gate(null); if (ready) ready(); }
+  function signOut() { sb.auth.signOut().then(function () { try { sessionStorage.clear(); } catch (e) {} location.reload(); }); }
+  window.HUBAUTH = {
+    onReady: function (fn) {
+      ready = fn; gate('wait');
+      sb.auth.getSession().then(function (r) {
+        var s = r && r.data && r.data.session;
+        if (s) { email = (s.user && s.user.email) || ''; enter(); } else gate('email');
+      }).catch(function () { gate('email'); });
+    },
+    signOut: signOut,
+    email: function () { return email; },
+  };
+  window.HUBNEW = { version: CFG.version };
+})();
