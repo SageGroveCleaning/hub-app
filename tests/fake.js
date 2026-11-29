@@ -28,7 +28,7 @@ window.HUBFAKE = (function () {
     visits.push({ id: id, title: '', start_at: at(days, hour), end_at: new Date(new Date(at(days, hour)).getTime() + 2.5 * H).toISOString(), all_day: false, is_complete: !!done, client_name: client, job_number: 300 + v, job_title: 'Recurring clean', job_web_uri: 'https://secure.getjobber.com/work_orders/' + (300 + v), assigned_names: crew, time_entry_ids: te,
       client_id: { 'The Okafor Family': 'c4', 'Maple Street Dental': 'c5', 'Birch Hill Realty': 'c3' }[client], price: 150, street: '12 Sample Rd', city: 'Nashua', invoice_id: client === 'The Okafor Family' && days === -1 ? 'i2111' : null, invoice_number: client === 'The Okafor Family' && days === -1 ? '2111' : null });
   };
-  for (var d = -9; d <= 7; d++) { if (((new Date(now + d * DAY)).getDay()) === 0) continue;
+  for (var d = -9; d <= 13; d++) { if (((new Date(now + d * DAY)).getDay()) === 0) continue;
     addVisit(d, 9, 'The Okafor Family', [people[0]], d < 0, d < 0, d === -2 ? 25 : 0); addVisit(d, 12, 'Maple Street Dental', [people[1], people[2]], d < 0, d < 0 && d !== -3, 4);
     if (d % 2 === 0) addVisit(d, 15, 'Birch Hill Realty', d === 3 ? [] : [people[2]], d < 0, d < 0, 0); }
   var DB = {
@@ -58,10 +58,15 @@ window.HUBFAKE = (function () {
         add('out', d + '12', 'TRANSFER TO SAVINGS', 1500, 'Owner pay & transfers', 'Owner transfer', 'Owner', 'Owner');
         add('out', d + '15', 'CASH APP*SAM M 0' + m, 1000, 'Cleaner pay', 'Cash App payments'); add('out', d + '15', 'CASH APP*SAM M 1' + m, 1000, 'Cleaner pay', 'Cash App payments'); });
       add('out', '2026-10-20', 'MYSTERY VENDOR 123', 62.54, 'Unknown', 'Unknown charge', '', 'Ask the owner'); add('in', '2026-09-08', 'TRANSFER FROM SAVINGS', 300, 'Owner money in', 'Owner transfer in'); return out; })(),
-    bank_rules: [], person_prefs: [], push_subs: [], settings: [{ key: 'chat_url', value: 'https://chat.example.com/room/made-up' }],
+    bank_rules: [], person_prefs: [], push_subs: [], visit_overrides: [], applicants: [],
+    people: [{ id: 'd', name: 'Jamie', email: 'jamie@example.com', phone: '555-0199', jobber_name: 'Alex Sample', role: 'cleaner', active: true, user_id: 'u1' }, { id: 'e', name: 'Robin', email: 'robin@example.com', phone: '', jobber_name: '', role: 'cleaner', active: true, user_id: null }],
+    availability: [{ person_id: 'd', days: { mon: { from: '03:00', to: '23:00' }, tue: { from: '03:00', to: '23:00' }, wed: { from: '03:00', to: '23:00' }, thu: { from: '03:00', to: '23:00' }, fri: { from: '03:00', to: '23:00' }, sat: { from: '03:00', to: '23:00' } }, hours_wanted: 30, note: '' }],
+    unavailable: [{ id: 'u1', person_id: 'd', from_date: at(1).slice(0, 10), to_date: at(3).slice(0, 10), from_time: null, to_time: null, note: 'Family visiting' }],
+    offers: role !== 'cleaner' ? [] : visits.filter(function (x) { var t = new Date(), back = (t.getUTCDay() + 6) % 7; return x.assigned_names.indexOf('Alex Sample') >= 0 && Date.parse(x.start_at) >= Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate() - back + 7, 6); })
+      .map(function (x) { return { visit_id: x.id, person_id: 'd', week: 'next', status: 'waiting', note: '', answered_at: null }; }), settings: [{ key: 'chat_url', value: 'https://chat.example.com/room/made-up' }],
     todo_notes: [{ id: 'n1', todo_id: 'F1', body: 'Posted on Indeed.', by: 'c', at: at(-1) }],
   };
-  var myId = function () { return role === 'owner' ? 'a' : role === 'bookkeeper' ? 'b' : role === 'manager' ? 'c' : null; };
+  var myId = function () { return role === 'owner' ? 'a' : role === 'bookkeeper' ? 'b' : role === 'manager' ? 'c' : role === 'cleaner' ? 'd' : null; };
   var seq = 0, deny = { message: 'new row violates row-level security policy', code: '42501' };
   var money = function () { return role === 'owner' || role === 'bookkeeper'; };
   var staff = function () { return role === 'owner' || role === 'bookkeeper' || role === 'manager'; };
@@ -96,6 +101,9 @@ window.HUBFAKE = (function () {
         if (tb === 'supplies') { if (T.some(function (x) { return x.active && x.id !== r.id && x.item.toLowerCase() === String(r.item).toLowerCase() && x.location.toLowerCase() === String(r.location).toLowerCase(); })) return { data: null, error: { code: '23505', message: 'duplicate key' } };
           r = Object.assign({ id: 'new' + (++seq), have: '', status: '', ordered_on: '', order_qty: '', cost: null, arrived_on: '', note: '', reordered: '', eom: '', date: '', requested: '', active: true, updated_at: new Date().toISOString(), updated_by: myId() }, r); }
         if (tb === 'todo_notes') r = Object.assign({ id: 'note' + (++seq), at: new Date().toISOString() }, r);
+        if (tb === 'people') { if (T.some(function (x) { return x.email === r.email; })) return { data: null, error: { code: '23505', message: 'duplicate key' } }; r = Object.assign({ id: 'pp' + (++seq), active: true, user_id: null }, r); }
+        if (tb === 'unavailable' || tb === 'applicants') r = Object.assign({ id: tb.slice(0, 2) + (++seq), created_at: new Date().toISOString(), checkin_done: false, standards_signed: null, checkin_date: null }, r);
+        if (tb === 'offers') r = Object.assign({ status: 'waiting', note: '', answered_at: null }, r);
         var hit = op.t === 'upsert' ? T.filter(function (x) { return op.keys.every(function (k) { return x[k] === r[k]; }); })[0] : null;
         if (hit) { if (!op.ignore) Object.assign(hit, r); out.push(hit); } else { T.push(r); out.push(r); }
       }
@@ -109,7 +117,8 @@ window.HUBFAKE = (function () {
   var ok = function (data) { return Promise.resolve({ data: data, error: null }); };
   return {
     from: function (t) {
-      var rows = !session || !staff() ? [] : (DB[t] || []);
+      var rows = !session || !(staff() || (role === 'cleaner' && ['availability', 'unavailable', 'offers'].indexOf(t) >= 0)) ? [] : (DB[t] || []);
+      if (role === 'cleaner') rows = rows.filter(function (x) { return x.person_id === 'd'; });
       if ((t === 'bank_tx' || t === 'bank_rules') && !money()) rows = [];
       var sees = function (x) { return x && (x.owner_role ? (money() || x.owner_role === role) : (x.assignees.indexOf(myId()) >= 0 || x.created_by === myId())); };
       if (t === 'todos') rows = rows.filter(sees);
@@ -121,7 +130,9 @@ window.HUBFAKE = (function () {
       if (name === 'push_subscribe') { DB.push_subs = DB.push_subs.filter(function (x) { return x.endpoint !== a.p_endpoint; }); DB.push_subs.push({ endpoint: a.p_endpoint, person_id: myId(), label: a.p_label }); return ok(null); }
       if (name === 'push_unsubscribe') { DB.push_subs = DB.push_subs.filter(function (x) { return x.endpoint !== a.p_endpoint; }); return ok(null); }
       if (name === 'push_mark_current') { window.FAKE_MARKED = (window.FAKE_MARKED || 0) + 1; return ok(2); }
-      if (name === 'whoami') return ok(role ? [{ id: myId(), name: role === 'manager' ? 'Riley' : role === 'owner' ? 'Morgan' : 'Casey', role: role }] : []);
+      if (name === 'whoami') return ok(role ? [{ id: myId(), name: role === 'manager' ? 'Riley' : role === 'owner' ? 'Morgan' : role === 'cleaner' ? 'Jamie' : 'Casey', role: role }] : []);
+      if (name === 'my_jobs') return ok(role !== 'cleaner' ? [] : DB.jobber_visits.filter(function (x) { return x.assigned_names.indexOf('Alex Sample') >= 0 && Date.parse(x.start_at) > now - 2 * DAY; }).map(function (x) { return { id: x.id, start_at: x.start_at, end_at: x.end_at, all_day: false, is_complete: x.is_complete, client_name: x.client_name, title: x.job_title, street: x.street, city: x.city, instructions: 'Key under the mat', crew: x.assigned_names }; }));
+      if (name === 'jobber_names') return ok(staff() ? people.map(function (n) { return { name: n }; }) : []);
       if (name === 'team_names') return ok(role ? [{ id: 'a', name: 'Morgan', role: 'owner' }, { id: 'b', name: 'Casey', role: 'bookkeeper' }, { id: 'c', name: 'Riley', role: 'manager' }] : []);
       if (name === 'hub_cash_months') { var out = [], d = new Date(); for (var i = 11; i >= 0; i--) { var m = new Date(d.getFullYear(), d.getMonth() - i, 15); out.push({ month: m.getFullYear() + '-' + ('0' + (m.getMonth() + 1)).slice(-2), total: staff() ? 9000 + ((i * 1371) % 4200) : 0 }); } return ok(out); }
       if (name === 'hub_clients') return ok(staff() ? [

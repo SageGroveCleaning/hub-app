@@ -7,8 +7,9 @@
     url: 'https://gshpvmuwjpgzmxjqiewp.supabase.co',
     key: 'sb_publishable_fVMD-KLmh2KqUX6t446dCQ_-SAspNaR',
     tz: 'America/New_York',
-    version: '2026.11.28.11',
+    version: '2026.11.28.12',
     graceMin: 10,
+    answerBy: 'Thursday at 6 PM',   // when the office would like job offers answered by
     showArrivals: true,  // first clock-in against the visit's start time. Information for the office, not a score sent to anyone.
   };
   var sb = window.HUBFAKE || window.supabase.createClient(CFG.url, CFG.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: 'sg-hub-auth' } });
@@ -173,6 +174,12 @@
   /* ---------- one read of everything the page shows ---------- */
   function ask(q, what) { return q.then(function (r) { if (r.error) throw new Error((what || 'The hub') + ' didn\'t load: ' + r.error.message); return r.data || []; }); }
   function buildData() {
+    return ask(sb.rpc('whoami'), 'Your account').then(function (w) {
+      if (w[0] && w[0].role === 'cleaner') { ME = w[0]; TEAM = [w[0]]; return cleanerData(w[0], new Date()); }
+      return staffData();
+    });
+  }
+  function staffData() {
     var now = new Date(), today0 = localMidnight(ymd(now)), mon = startOfWeek(now);
     var iso = function (d) { return d.toISOString(); };
     return Promise.all([
@@ -197,7 +204,7 @@
       ask(sb.from('todo_notes').select('id,todo_id,by,at').order('at', { ascending: false }).limit(5000), 'To-do notes'),
       ask(sb.from('person_prefs').select('notify,seen,push').limit(1), 'Your settings'),
       ask(sb.from('settings').select('key,value').in('key', ['chat_url']), 'Settings'),
-    ]).then(function (r) {
+    ].concat(teamQueries(now))).then(function (r) {
       var me = r[0][0], team = r[1], months = r[2], pay = r[3], open = r[4], paidBal = r[5], jobs = r[6], reqs = r[7], quotes = r[8], leads = r[9], visits = r[10], entries = r[11], sync = r[12];
       ME = me || null; TEAM = team;
       if (!me) { var e = new Error('not-on-list'); e.code = 'not-on-list'; throw e; }
@@ -254,6 +261,7 @@
         D.todos = td.mine; D.plan = td.plan;
         PREFS = r[19][0] || { notify: {}, seen: [], push: {} };
         r[20].forEach(function (x) { if (x.key === 'chat_url' && /^https:\/\//.test(String(x.value))) D.chatUrl = String(x.value); });
+        D.team = teamSection(r[21], r[22], r[23], r[24], r[25], r[26], r[27], team, now);
         D.notices = noticesSection(D, td.all, r[18], me, team, now);
         return D;
       });
@@ -395,7 +403,8 @@
   /* ---------- notices: what the bell shows. Each person picks which kinds they want. ---------- */
   var PREFS = { notify: {}, seen: [], push: {} };
   var NOTICE_KINDS = [['todo_new', 'To-dos given to you'], ['todo_note', 'Notes on your to-dos'], ['todo_due', 'To-dos due or late'], ['pastdue', 'Invoices past due'], ['notdone', 'Visits not marked done'],
-    ['drafts', 'Draft invoices waiting'], ['unbilled', 'Finished work not invoiced'], ['inquiry', 'New requests'], ['supplies', 'Supplies to order'], ['sync', 'Jobber copy stopped']];
+    ['drafts', 'Draft invoices waiting'], ['unbilled', 'Finished work not invoiced'], ['inquiry', 'New requests'], ['supplies', 'Supplies to order'], ['sync', 'Jobber copy stopped'],
+    ['clash', 'Schedule clashes', 1], ['offers', 'Job offers declined or with a conflict', 1], ['checkin', '30-day check-ins due', 1]];   // the 1 marks kinds that show in the bell only, not as phone notifications yet
   function noticesSection(D, todos, notes, me, team, now) {
     var names = {}, byId = {}, N = [], today = ymd(now), usd2 = function (n) { return '$' + num(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
     team.forEach(function (p) { names[p.id] = p.name; }); todos.forEach(function (t) { byId[t.id] = t; });
@@ -414,6 +423,12 @@
     D.inquiries.requests.filter(function (q) { return ['new', 'needs_approval', 'overdue'].indexOf(q.status) >= 0; }).slice(0, 10)
       .forEach(function (q) { add('inquiry', 'req:' + q.created + ':' + q.title, 'New request', [q.client, q.title].filter(Boolean).join(': '), { tab: 'more', seg: 'leads' }, q.created); });
     if (D.supplies.need) add('supplies', 'sup:' + D.supplies.need, plur(D.supplies.need, 'supply item') + ' to order', '', { tab: 'supplies' });
+    var T = D.team;
+    if (T) {
+      T.conflicts.filter(function (c) { return !c.ok; }).slice(0, 10).forEach(function (c) { add('clash', 'clash:' + c.visitId + ':' + c.personId, c.name + ' ' + c.why[0], c.client + ', ' + c.when, { tab: 'more', seg: 'team' }); });
+      T.offers.rows.filter(function (r) { return r.status === 'declined' || r.status === 'conflict'; }).forEach(function (r) { add('offers', 'offer:' + r.visitId + ':' + r.personId + ':' + r.status, r.name + (r.status === 'declined' ? ' declined a job' : ' reported a conflict'), r.client + ', ' + r.when + (r.note ? ': ' + r.note : ''), { tab: 'more', seg: 'team' }); });
+      T.applicants.filter(function (a) { return a.checkinDue; }).forEach(function (a) { add('checkin', 'checkin:' + a.id, '30-day check-in with ' + a.name, 'Due ' + shortDay(a.checkinDate), { tab: 'more', seg: 'hiring' }); });
+    }
     if (now.getTime() - time(D.updated) > 90 * 60000) add('sync', 'sync:' + today, 'The Jobber copy may have stopped', 'The numbers here could be out of date.', null);
     var off = PREFS.notify || {}, seen = PREFS.seen || [];
     var items = N.filter(function (n) { return off[n.kind] !== false; }).map(function (n) { n.seen = seen.indexOf(n.key) >= 0; return n; });
@@ -734,7 +749,7 @@
   var PUSH_FIRST = { todo_new: true, todo_note: true, todo_due: true, inquiry: true };   // what's on the first time someone switches notifications on
   function deviceLabel() { var u = navigator.userAgent || ''; return (/iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Android/.test(u) ? 'Android' : /Mac/.test(u) ? 'Mac' : /Windows/.test(u) ? 'Windows PC' : 'Device') + (/Edg\//.test(u) ? ', Edge' : /Chrome\//.test(u) ? ', Chrome' : /Firefox\//.test(u) ? ', Firefox' : /Safari\//.test(u) ? ', Safari' : ''); }
   function pushState() {
-    var kinds = NOTICE_KINDS.map(function (k) { return { kind: k[0], label: k[1], on: !!(PREFS.push || {})[k[0]] }; });
+    var kinds = NOTICE_KINDS.filter(function (k) { return !k[2]; }).map(function (k) { return { kind: k[0], label: k[1], on: !!(PREFS.push || {})[k[0]] }; });
     if (!PUSHDEV.supported()) return Promise.resolve({ supported: false, apple: /iPhone|iPad|iPod/.test(navigator.userAgent || ''), on: false, kinds: kinds });
     return PUSHDEV.current().then(function (sub) {
       if (!sub || PUSHDEV.permission() !== 'granted') return { supported: true, on: false, blocked: PUSHDEV.permission() === 'denied', kinds: kinds };
@@ -789,6 +804,143 @@
     getBankLine: function (id) { return (TX ? Promise.resolve(TX) : loadTx()).then(function (tx) { var t = tx.filter(function (x) { return x.id === String(id); })[0]; return JSON.stringify(t ? txView(t) : null); }); },
   };
 
+  /* ---------- the team: cleaners (independent contractors), the days they're open for jobs, dates they're unavailable, weekly job offers, hiring ---------- */
+  var WD = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'], WDNAME = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' };
+  function wdKey(d) { return parts(d, { weekday: 'short' }).weekday.toLowerCase().slice(0, 3); }
+  function mins(d) { var p = parts(d, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }); return (+p.hour % 24) * 60 + +p.minute; }
+  function hm(t) { var m = /^(\d{1,2}):(\d{2})/.exec(String(t || '')); return m ? +m[1] * 60 + +m[2] : null; }
+  function hmText(t) { var n = hm(t); if (n == null) return ''; var h = Math.floor(n / 60), mm = n % 60; return ((h + 11) % 12 + 1) + (mm ? ':' + ('0' + mm).slice(-2) : '') + (h < 12 ? ' AM' : ' PM'); }
+  function shortDay(iso) { return new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(iso + 'T12:00:00Z')); }
+  function cleanDays(days) { var out = {}; WD.forEach(function (k) { var d = (days || {})[k]; if (!d) return; var f = hm(d.from), t = hm(d.to); out[k] = (f != null && t != null && t > f) ? { from: String(d.from).slice(0, 5), to: String(d.to).slice(0, 5) } : {}; }); return out; }
+  function daysText(days) { var on = WD.filter(function (k) { return (days || {})[k]; }); return on.length ? 'Open ' + on.map(function (k) { return WDNAME[k]; }).join(', ') : ''; }
+  function unavView(u) { return { id: u.id, from: u.from_date, to: u.to_date, fromTime: u.from_time || '', toTime: u.to_time || '', note: u.note || '' }; }
+  /* Why a visit clashes with what the cleaner has told the business, if it does. */
+  function clashes(v, c, others) {
+    var st = new Date(v.start_at), en = v.end_at ? new Date(v.end_at) : new Date(st.getTime() + 2 * 36e5), day = ymd(st), a = v.all_day ? 0 : mins(st), b = v.all_day ? 1440 : Math.max(a + 1, ymd(en) === day ? mins(en) : 1440), why = [];
+    c.unavailable.forEach(function (u) { if (u.from > day || u.to < day) return; var f = hm(u.fromTime), t = hm(u.toTime); if (f != null && t != null && (b <= f || a >= t)) return;
+      why.push('is unavailable ' + (u.from === u.to ? shortDay(u.from) : shortDay(u.from) + ' to ' + shortDay(u.to)) + (f != null && t != null ? ', ' + hmText(u.fromTime) + ' to ' + hmText(u.toTime) : '') + (u.note ? ' (' + u.note + ')' : '')); });
+    var k = wdKey(st), d = c.days[k];
+    if (Object.keys(c.days).length && !d) why.push('isn\'t open for jobs on ' + new Intl.DateTimeFormat('en-US', { timeZone: CFG.tz, weekday: 'long' }).format(st) + 's');
+    else if (d && d.from && !v.all_day && (a < hm(d.from) || b > hm(d.to))) why.push('is open ' + hmText(d.from) + ' to ' + hmText(d.to) + ' that day');
+    others.forEach(function (o) { if (o.id === v.id || o.all_day || v.all_day) return; var os = time(o.start_at), oe = o.end_at ? time(o.end_at) : os + 2 * 36e5; if (st.getTime() < oe && en.getTime() > os) why.push('is also at ' + (o.client_name || 'another job') + ' at ' + clock(new Date(o.start_at))); });
+    return why;
+  }
+  function teamSection(people, avail, unav, visits, offers, overrides, applicants, team, now) {
+    var names = {}; team.forEach(function (p) { names[p.id] = p.name; });
+    var today = ymd(now), thisMon = startOfWeek(now), nextMon = addDays(thisMon, 7), afterMon = addDays(thisMon, 14), week = ymd(nextMon);
+    var cleaners = people.filter(function (p) { return p.role === 'cleaner' && p.active; }).map(function (p) {
+      var a = avail.filter(function (x) { return x.person_id === p.id; })[0] || {};
+      return { id: p.id, name: p.name, email: p.email || '', phone: p.phone || '', jobberName: p.jobber_name || '', signedIn: !!p.user_id, days: cleanDays(a.days), hoursWanted: a.hours_wanted == null ? '' : a.hours_wanted, note: a.note || '',
+        unavailable: unav.filter(function (u) { return u.person_id === p.id && u.to_date >= today; }).sort(function (x, y) { return x.from_date < y.from_date ? -1 : 1; }).map(unavView) }; });
+    var byName = {}; cleaners.forEach(function (c) { if (c.jobberName) byName[c.jobberName] = c; });
+    var ok = {}; overrides.forEach(function (o) { ok[o.visit_id + '|' + o.person_id] = { reason: o.reason, by: names[o.by] || '', at: o.at }; });
+    var off = {}; offers.forEach(function (o) { off[o.visit_id + '|' + o.person_id] = o; });
+    var coming = visits.filter(function (v) { return v.start_at && time(v.start_at) > now.getTime() - 12 * 36e5; }), conflicts = [], offerRows = [], dayKeys = [];
+    for (var i = 0; i < 7; i++) dayKeys.push(ymd(addDays(localMidnight(today), i)));
+    cleaners.forEach(function (c) {
+      var mine = coming.filter(function (v) { return c.jobberName && (v.assigned_names || []).indexOf(c.jobberName) >= 0; });
+      c.jobs7 = mine.filter(function (v) { return ymd(new Date(v.start_at)) <= dayKeys[6]; }).length;
+      c.week = dayKeys.map(function (d) { var n = mine.filter(function (v) { return ymd(new Date(v.start_at)) === d; }).length, k = wdKey(new Date(d + 'T17:00:00Z'));
+        var away = c.unavailable.some(function (u) { return u.from <= d && u.to >= d && !u.fromTime; }), told = Object.keys(c.days).length > 0;
+        return { day: d, jobs: n, state: away ? 'away' : !told ? 'unknown' : c.days[k] ? (n ? 'busy' : 'open') : 'closed' }; });
+      mine.forEach(function (v) {
+        if (v.is_complete) return;
+        var why = clashes(v, c, mine), key = v.id + '|' + c.id;
+        if (why.length) conflicts.push({ visitId: v.id, personId: c.id, name: c.name, client: v.client_name || '', start: v.start_at, when: shortDay(ymd(new Date(v.start_at))) + (v.all_day ? '' : ', ' + clock(new Date(v.start_at))), why: why, ok: ok[key] || null });
+        var t = time(v.start_at);
+        if (t >= nextMon.getTime() && t < afterMon.getTime()) { var o = off[key]; offerRows.push({ visitId: v.id, personId: c.id, name: c.name, client: v.client_name || '', start: v.start_at, when: shortDay(ymd(new Date(v.start_at))) + (v.all_day ? '' : ', ' + clock(new Date(v.start_at))),
+          status: o ? o.status : '', note: o ? o.note : '', answeredAt: o ? o.answered_at : '' }); }
+      });
+    });
+    conflicts.sort(function (a, b) { return time(a.start) - time(b.start); }); offerRows.sort(function (a, b) { return time(a.start) - time(b.start); });
+    var count = function (st) { return offerRows.filter(function (r) { return r.status === st; }).length; };
+    var stale = offers.filter(function (o) { return o.week === week && !offerRows.some(function (r) { return r.visitId === o.visit_id && r.personId === o.person_id; }); }).length;
+    return { cleaners: cleaners, conflicts: conflicts, open: conflicts.filter(function (c) { return !c.ok; }).length, days: dayKeys,
+      offers: { week: week, rows: offerRows, notUp: count(''), waiting: count('waiting'), accepted: count('accepted'), declined: count('declined'), conflict: count('conflict'), stale: stale },
+      applicants: applicants.map(function (a) { return { id: a.id, name: a.name, phone: a.phone, email: a.email, source: a.source, stage: a.stage, phoneScore: a.phone_score, trialScore: a.trial_score, openDays: a.open_days, standardsSigned: a.standards_signed || '',
+        checkinDate: a.checkin_date || '', checkinDone: !!a.checkin_done, notes: a.notes, created: a.created_at, checkinDue: a.stage === 'active' && !a.checkin_done && !!a.checkin_date && a.checkin_date <= today }; }) };
+  }
+  function teamQueries(now) {
+    var today0 = localMidnight(ymd(now));
+    return [ask(sb.from('people').select('id,name,email,phone,jobber_name,role,active,user_id').eq('role', 'cleaner').limit(200), 'The team'),
+      ask(sb.from('availability').select('person_id,days,hours_wanted,note').limit(500), 'Open days'),
+      ask(sb.from('unavailable').select('id,person_id,from_date,to_date,from_time,to_time,note').gte('to_date', ymd(now)).limit(1000), 'Unavailable dates'),
+      ask(sb.from('jobber_visits').select('id,start_at,end_at,all_day,is_complete,client_name,assigned_names').gte('start_at', today0.toISOString()).lt('start_at', addDays(today0, 16).toISOString()).order('start_at').limit(1500), 'The schedule'),
+      ask(sb.from('offers').select('visit_id,person_id,week,status,note,answered_at').gte('week', ymd(startOfWeek(now))).limit(2000), 'Job offers'),
+      ask(sb.from('visit_overrides').select('visit_id,person_id,reason,by,at').gte('at', addDays(today0, -30).toISOString()).limit(1000), 'Schedule notes'),
+      ask(sb.from('applicants').select('*').order('created_at', { ascending: false }).limit(500), 'Hiring')];
+  }
+  var TEAMFN = {
+    saveCleaner: function (f) {
+      f = f || {}; var row = { name: clean(f.name, 80), email: clean(f.email, 200).toLowerCase(), phone: clean(f.phone, 40) || null, jobber_name: clean(f.jobberName, 120) || null };
+      if (!row.name) throw new Error('Type the cleaner\'s name.');
+      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(row.email)) throw new Error('Type the email they\'ll sign in with.');
+      var go = f.id ? sb.from('people').update(row).eq('id', String(f.id)).eq('role', 'cleaner').select('id') : sb.from('people').insert(Object.assign({ role: 'cleaner' }, row)).select('id');
+      return go.then(function (r) { saved(r, 'That cleaner isn\'t on the list any more.', 'That email is already on the hub\'s list.'); }).then(fresh);
+    },
+    removeCleaner: function (id) { return sb.from('people').update({ active: false }).eq('id', String(id)).eq('role', 'cleaner').select('id').then(function (r) { saved(r, 'That cleaner isn\'t on the list any more.'); }).then(fresh); },
+    /* Open-for-jobs days. The cleaner sets their own; the office can enter them for someone. */
+    saveDays: function (personId, f) {
+      f = f || {}; var h = f.hoursWanted === '' || f.hoursWanted == null ? null : Math.round(Number(f.hoursWanted));
+      if (h != null && (isNaN(h) || h < 0 || h > 80)) throw new Error('Hours wanted is a number from 0 to 80, or leave it blank.');
+      return sb.from('availability').upsert({ person_id: String(personId || (ME && ME.id)), days: cleanDays(f.days), hours_wanted: h, note: clean(f.note, 300) }, { onConflict: 'person_id' }).select('person_id').then(function (r) { saved(r); }).then(fresh);
+    },
+    addUnavailable: function (personId, f) {
+      f = f || {}; var iso = /^\d{4}-\d{2}-\d{2}$/, from = String(f.from || ''), to = String(f.to || f.from || '');
+      if (!iso.test(from) || !iso.test(to)) throw new Error('Pick the date.');
+      if (to < from) throw new Error('The last day is before the first day.');
+      var ft = hm(f.fromTime), tt = hm(f.toTime); if ((ft == null) !== (tt == null) || (ft != null && tt <= ft)) throw new Error('Give both times, with the end after the start, or leave both blank for the whole day.');
+      return sb.from('unavailable').insert({ person_id: String(personId || (ME && ME.id)), from_date: from, to_date: to, from_time: ft == null ? null : f.fromTime, to_time: tt == null ? null : f.toTime, note: clean(f.note, 200) }).select('id').then(function (r) { saved(r); }).then(fresh);
+    },
+    removeUnavailable: function (id) { return sb.from('unavailable').delete().eq('id', String(id)).select('id').then(function (r) { saved(r, 'That date was already removed.'); }).then(fresh); },
+    /* Put next week's jobs up as offers. New visits are added; answers already given are kept; offers for visits that moved away are taken down. */
+    putOffers: function () {
+      return buildData().then(function (d) {
+        var o = d.team.offers, rows = o.rows.filter(function (r) { return !r.status; }).map(function (r) { return { visit_id: r.visitId, person_id: r.personId, week: o.week }; });
+        var add = rows.length ? sb.from('offers').upsert(rows, { onConflict: 'visit_id,person_id', ignoreDuplicates: true }).select('visit_id').then(function (r) { saved(r); }) : Promise.resolve();
+        return add.then(function () { return sb.from('offers').select('visit_id,person_id').eq('week', o.week).limit(2000); }).then(function (r) {
+          var gone = (saved(r) || []).filter(function (x) { return !o.rows.some(function (y) { return y.visitId === x.visit_id && y.personId === x.person_id; }); });
+          return Promise.all(gone.map(function (x) { return sb.from('offers').delete().eq('visit_id', x.visit_id).eq('person_id', x.person_id); }));
+        });
+      }).then(fresh);
+    },
+    /* The manager or owner has looked at a clash and is fine with it. The reason is kept with who and when. */
+    okConflict: function (visitId, personId, reason) {
+      reason = clean(reason, 300); if (reason.length < 3) throw new Error('Say in a few words why this is OK.');
+      return sb.from('visit_overrides').upsert({ visit_id: String(visitId), person_id: String(personId), reason: reason, by: ME && ME.id, at: new Date().toISOString() }, { onConflict: 'visit_id,person_id' }).select('visit_id').then(function (r) { saved(r, 'Only the manager or the owner can OK a clash.'); }).then(fresh);
+    },
+    saveApplicant: function (f) {
+      f = f || {}; var day = function (v) { return /^\d{4}-\d{2}-\d{2}$/.test(String(v || '')) ? String(v) : null; }, score = function (v, max, what) { if (v === '' || v == null) return null; var n = Math.round(Number(v)); if (isNaN(n) || n < 0 || n > max) throw new Error(what + ' is a number from 0 to ' + max + '.'); return n; };
+      var row = { name: clean(f.name, 120), phone: clean(f.phone, 40), email: clean(f.email, 200), source: clean(f.source, 80), stage: ['applied', 'phone', 'trial', 'offered', 'active', 'no'].indexOf(f.stage) >= 0 ? f.stage : 'applied',
+        phone_score: score(f.phoneScore, 25, 'The phone score'), trial_score: score(f.trialScore, 30, 'The trial score'), open_days: clean(f.openDays, 200), standards_signed: day(f.standardsSigned), checkin_date: day(f.checkinDate), checkin_done: !!f.checkinDone,
+        notes: String(f.notes == null ? '' : f.notes).replace(/[\u0000-\u0008\u000b-\u001f]+/g, ' ').trim().slice(0, 2000) };
+      if (!row.name) throw new Error('Type the person\'s name.');
+      if (row.stage === 'active' && !row.checkin_date) row.checkin_date = ymd(addDays(new Date(), 30));   // the 30-day check-in
+      var go = f.id ? sb.from('applicants').update(row).eq('id', String(f.id)).select('id') : sb.from('applicants').insert(row).select('id');
+      return go.then(function (r) { saved(r, 'That person isn\'t on the list any more.'); }).then(fresh);
+    },
+    /* A cleaner answers one of their job offers. */
+    answerOffer: function (visitId, status, note) {
+      if (['accepted', 'declined', 'conflict'].indexOf(status) < 0) throw new Error('Pick accept, decline or report a conflict.');
+      return sb.from('offers').update({ status: status, note: clean(note, 300) }).eq('visit_id', String(visitId)).eq('person_id', ME && ME.id).select('visit_id').then(function (r) { saved(r, 'That offer isn\'t up any more.'); }).then(fresh);
+    },
+    getJobberNames: function () { return sb.rpc('jobber_names').then(function (r) { return JSON.stringify((saved(r) || []).map(function (x) { return x.name; })); }); },
+  };
+  /* What a cleaner sees: their own jobs, their offers, their open days and unavailable dates. Nothing about money or other people. */
+  function cleanerData(me, now) {
+    return Promise.all([ask(sb.rpc('my_jobs'), 'Your jobs'), ask(sb.from('offers').select('visit_id,status,note,week,answered_at').limit(500), 'Your job offers'),
+      ask(sb.from('availability').select('days,hours_wanted,note').limit(1), 'Your open days'), ask(sb.from('unavailable').select('id,from_date,to_date,from_time,to_time,note').gte('to_date', ymd(now)).order('from_date').limit(200), 'Your unavailable dates')]).then(function (r) {
+      var off = {}; r[1].forEach(function (o) { off[o.visit_id] = o; });
+      var a = r[2][0] || {}, nextMon = addDays(startOfWeek(now), 7).getTime(), afterMon = addDays(startOfWeek(now), 14).getTime();
+      var jobs = r[0].filter(function (v) { return time(v.start_at) < afterMon; }).map(function (v) { var o = off[v.id], st = new Date(v.start_at);
+        return { id: v.id, day: ymd(st), dayText: shortDay(ymd(st)), time: v.all_day ? 'Any time' : clock(st), endTime: v.all_day || !v.end_at ? '' : clock(new Date(v.end_at)), client: v.client_name || '', what: v.title || '', address: [v.street, v.city].filter(Boolean).join(', '),
+          notes: v.instructions || '', crew: (v.crew || []).filter(String), done: !!v.is_complete, next: st.getTime() >= nextMon, offer: o ? o.status : '', offerNote: o ? o.note : '' }; });
+      return { updated: now.toISOString(), built: CFG.version, version: CFG.version, me: { name: me.name, role: 'cleaner', cleaner: true },
+        mine: { id: me.id, jobs: jobs, days: cleanDays(a.days), hoursWanted: a.hours_wanted == null ? '' : a.hours_wanted, note: a.note || '', unavailable: r[3].map(unavView), answerBy: CFG.answerBy,
+          waiting: jobs.filter(function (j) { return j.offer === 'waiting'; }).length } };
+    });
+  }
+
   /* The page calls these by name, as it did on the old hub. Anything not moved over yet says so plainly. */
   var LATER = { importSupplies: 'Importing from the old sheet (already done)', submitExpense: 'Expenses', setExpenseStatus: 'Expenses', logReminder: 'Reminder notes', getJobHours: 'Job timing', installUpdate: 'Updates' };
   window.HUBCALL = function (fn) {
@@ -797,7 +949,7 @@
       if (/JWT|token|401|not authenticated/i.test(String(e && e.message))) { gate('email'); }
       throw e;
     });
-    var doer = SUPPLY[fn] || TODO[fn] || SPEND[fn] || CLIENT[fn] || NOTICE[fn] || ASSIST[fn] || PUSH[fn];
+    var doer = SUPPLY[fn] || TODO[fn] || SPEND[fn] || CLIENT[fn] || NOTICE[fn] || ASSIST[fn] || PUSH[fn] || TEAMFN[fn];
     if (doer) { try { return Promise.resolve(doer.apply(null, arguments[1] || [])); } catch (e) { return Promise.reject(e); } }
     return Promise.reject(new Error((LATER[fn] || 'That') + ' hasn\'t moved to the new hub yet. Use the old hub for it for now.'));
   };

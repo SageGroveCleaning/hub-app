@@ -507,6 +507,15 @@ body.gated #app,body.gated>.nav{display:none}
 button.updbar{border:0;font:inherit;text-align:left;cursor:pointer}
 .pushbox{border:1px solid var(--tp-line);border-radius:14px;padding:12px 14px;background:var(--tp-card2)}
 .pushbox p{margin:0 0 10px;font-size:14px;line-height:1.45;color:var(--tp-ink2)} .pushbox .acts{margin-top:10px}
+.wk{width:100%;border-collapse:collapse;font-size:13px;table-layout:fixed}
+.wk th{font-size:11px;font-weight:650;color:var(--tp-ink2);padding:8px 2px;text-align:center} .wk th:first-child,.wk td:first-child{text-align:left;padding-left:14px;width:32%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wk td{padding:7px 2px;text-align:center;border-top:1px solid var(--tp-line2)} .wk i{display:inline-block;min-width:26px;padding:3px 0;border-radius:8px;font-style:normal;font-weight:650;font-size:12px}
+.wk .busy{background:var(--tp-btn);color:var(--tp-btn-ink)} .wk .open{background:var(--ok-bg);color:var(--ok)} .wk .away{background:var(--bad-bg);color:var(--bad)} .wk .closed,.wk .unknown{color:var(--tp-ink3)}
+.dayrow{display:grid;grid-template-columns:74px minmax(0,1fr) minmax(0,1fr);gap:6px;align-items:center;padding:5px 0} .dayrow .tp-input{min-width:0;width:100%;padding-left:6px;padding-right:2px} .dayrow label{display:flex;align-items:center;gap:8px;font-weight:600;font-size:15px;cursor:pointer} .dayrow .tp-input{padding:8px 8px;min-height:42px}
+.jobcard{padding:13px 15px;border-top:1px solid var(--tp-line)} .jobcard:first-child{border-top:0} .jobcard b{display:block;font-size:16px} .jobcard span{display:block;color:var(--tp-ink2);font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+.jobcard .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px} .jobcard .acts .tp-btn{flex:1 1 90px}
+body.cleaner #nav,body.cleaner #toptabs,body.cleaner #bellBtn,body.cleaner #askBtn,body.cleaner #chatBtn,body.cleaner #refreshBtn{display:none}
+body.cleaner .tab{display:none} body.cleaner #tab-overview{display:block}
 a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none} a.tp-hbtn[hidden]{display:none}
 #bellBtn{position:relative}
 .hbadge{position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:#E5484D;color:#fff;font:700 11px/18px var(--tp-font);text-align:center}
@@ -557,11 +566,11 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
 <div id="gate" hidden></div>
 
 <script src="vendor/supabase.js"></script>
-<script src="hub.js?v=2026.11.28.11"></script>
+<script src="hub.js?v=2026.11.28.12"></script>
 <script>
 (function () {
   'use strict';
-  var PAGE_VERSION = '2026.11.28.11';
+  var PAGE_VERSION = '2026.11.28.12';
   var D = null;
 
   /* ---------- small helpers ---------- */
@@ -670,6 +679,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     if (d.todos && !d.todos.items) d.todos = null;
     if (d.todos) { d.todos.asked = d.todos.asked || []; d.todos.team = d.todos.team || []; }
     d.notices = d.notices || { items: [], unseen: 0, kinds: [] };
+    d.team = d.team || { cleaners: [], conflicts: [], open: 0, days: [], offers: { week: '', rows: [], notUp: 0, waiting: 0, accepted: 0, declined: 0, conflict: 0 }, applicants: [] };
     if (d.books && !(d.books.moneyOut && d.books.key)) d.books = null;
     return d;
   }
@@ -930,6 +940,152 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       load('removeTodo', [x.id]).then(function () { TG.closeSheet(); TG.toast('Removed'); }).catch(function (err) { fail((err && err.message) || 'That didn\'t remove.'); });
     });
     if (!x) setTimeout(function () { var f = $('#tdTitle'); if (f) f.focus(); }, 80);
+  }
+
+  /* ---------- the team: cleaners, clashes, job offers ---------- */
+  var DAYS = [['mon', 'Monday'], ['tue', 'Tuesday'], ['wed', 'Wednesday'], ['thu', 'Thursday'], ['fri', 'Friday'], ['sat', 'Saturday'], ['sun', 'Sunday']];
+  var canOk = function () { return D.me.owner || D.me.role === 'manager'; };
+  var OFFER = { '': ['Not put up yet', 'plain'], waiting: ['No answer yet', 'warn'], accepted: ['Accepted', 'ok'], declined: ['Declined', 'bad'], conflict: ['Conflict reported', 'bad'] };
+  function unavText(u) { return (u.from === u.to ? esc(fmtDate(u.from, { weekday: 'short', month: 'short', day: 'numeric' })) : esc(fmtDate(u.from)) + ' to ' + esc(fmtDate(u.to))) + (u.fromTime ? ', part of the day' : '') + (u.note ? ' · ' + esc(u.note) : ''); }
+  function teamView() {
+    var T = D.team, o = T.offers, open = T.conflicts.filter(function (c) { return !c.ok; }), okd = T.conflicts.filter(function (c) { return c.ok; });
+    var html = '';
+    if (T.conflicts.length) html += sect('Schedule clashes', '', open.length ? String(open.length) : 'all looked at') + '<div class="glass">' +
+      open.map(function (c) { return '<div class="rowwrap ' + (canOk() ? 'one' : '') + '"><div class="tp-row static">' + tile('warn', 'tp-amber') + '<span class="tp-t"><b>' + esc(c.name) + ' ' + esc(c.why[0]) + '</b><span>' + esc(c.client) + ', ' + esc(c.when) + '</span>' + (c.why.length > 1 ? '<span class="l2">Also: ' + esc(c.why.slice(1).join('; ')) + '</span>' : '') + '</span></div>' +
+        (canOk() ? '<span class="rowacts"><button type="button" class="tp-btn tp-sm tp-ghost" data-okclash="' + esc(c.visitId + '|' + c.personId) + '">OK it</button></span>' : '') + '</div>'; }).join('') +
+      okd.map(function (c) { return row({ tile: tile('check', 'tp-green'), title: esc(c.name) + ' · ' + esc(c.client) + ', ' + esc(c.when), sub: 'OK\'d' + (c.ok.by ? ' by ' + esc(c.ok.by) : '') + ': ' + esc(c.ok.reason) }); }).join('') +
+      '<div class="note" style="border-top:1px solid var(--tp-line)">A clash is a visit that lands on a date a cleaner said they\'re unavailable, outside the days and hours they\'re open for jobs, or on top of another visit. Change the visit in Jobber, or OK it here with a reason.</div></div>';
+    if (T.cleaners.length) {
+      html += sect('Next week\'s job offers', '', o.week ? 'Week of ' + esc(fmtDate(o.week)) : '') + '<div class="glass">';
+      if (!o.rows.length) html += empty('No visits are on next week\'s schedule for the cleaners on the list yet.');
+      else {
+        html += '<div class="tp-stats" style="margin:12px 15px">' + stat('Accepted', o.accepted) + stat('No answer', o.waiting) + stat('Declined', o.declined + o.conflict) + '</div>';
+        html += list(o.rows.filter(function (r) { return r.status !== 'accepted'; }), function (r) { var st = OFFER[r.status] || OFFER['']; return row({ tile: tile(initial(r.name), r.status === 'declined' || r.status === 'conflict' ? 'tp-red' : 'tp-plain'), title: esc(r.name) + ' · ' + esc(r.client), sub: esc(r.when), sub2: r.note ? '"' + esc(r.note) + '"' : '', right: pill(st[0], st[1]) }); }, { max: 8, empty: 'Every offer has been accepted.' });
+        html += '<div style="padding:12px 15px"><button type="button" class="tp-btn tp-block" id="putOffers"' + (o.notUp ? '' : ' disabled') + '>' + (o.notUp ? 'Put ' + plural(o.notUp, 'offer') + ' up' : 'All offers are up') + '</button></div>';
+      }
+      html += '<div class="note" style="border-top:1px solid var(--tp-line)">Each cleaner sees their offers on their own hub page and accepts or declines. Declining is fine. The hub doesn\'t text anyone: let them know when offers are up. To move a job, change who is on the visit in Jobber.</div></div>';
+      html += sect('The week ahead') + '<div class="glass" style="overflow-x:auto"><table class="wk"><thead><tr><th></th>' + T.days.map(function (d) { return '<th>' + esc(fmtDate(d, { weekday: 'narrow' })) + '<br>' + esc(String(+d.slice(8))) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+        T.cleaners.map(function (c) { return '<tr><td>' + esc(c.name) + '</td>' + c.week.map(function (w) { return '<td><i class="' + w.state + '" title="' + ({ busy: 'jobs', open: 'open, no jobs', away: 'unavailable', closed: 'not open for jobs', unknown: 'no days given yet' })[w.state] + '">' + (w.state === 'away' ? 'off' : w.jobs ? w.jobs : w.state === 'open' ? '0' : '·') + '</i></td>'; }).join('') + '</tr>'; }).join('') +
+        '</tbody></table><div class="note" style="border-top:1px solid var(--tp-line)">A number is that day\'s jobs. Green 0 is a day they\'re open with nothing booked. "off" is a date they said they\'re unavailable.</div></div>';
+    }
+    html += sect('Cleaners', '<button type="button" data-cleaneradd>Add a cleaner</button>', String(T.cleaners.length)) + '<div class="glass">' +
+      list(T.cleaners, function (c) { var days = Object.keys(c.days).map(function (k) { return k.charAt(0).toUpperCase() + k.slice(1); });
+        return row({ tile: tile(initial(c.name)), title: esc(c.name), sub: dots([days.length ? 'Open ' + esc(days.join(', ')) : 'No open days given yet', c.signedIn ? '' : 'hasn\'t signed in yet']), sub2: c.unavailable.length ? 'Unavailable ' + unavText(c.unavailable[0]) + (c.unavailable.length > 1 ? ' and ' + (c.unavailable.length - 1) + ' more' : '') : (c.jobberName ? '' : '<em class="warntxt" style="font-style:normal">Not matched to a name in Jobber yet</em>'),
+          right: '<span class="rt"><span class="amt num">' + c.jobs7 + '</span><span class="small muted">jobs, 7 days</span></span>', attrs: 'data-cleaner="' + esc(c.id) + '"' }); }, { max: 30, empty: 'No cleaners on the list yet. Add each one with the email they\'ll sign in with.' }) + '</div>';
+    return html;
+  }
+  /* Open-for-jobs days: a tick per day with the hours. Shared by the office's sheet and the cleaner's own page. */
+  function daysEditor(c) {
+    return DAYS.map(function (d) { var v = c.days[d[0]]; return '<div class="dayrow"><label><input type="checkbox" class="tick" data-day="' + d[0] + '"' + (v ? ' checked' : '') + '>' + d[1].slice(0, 3) + '</label>' +
+      '<input class="tp-input" type="time" data-from="' + d[0] + '" value="' + esc((v && v.from) || '08:00') + '" aria-label="' + d[1] + ' from"><input class="tp-input" type="time" data-to="' + d[0] + '" value="' + esc((v && v.to) || '17:00') + '" aria-label="' + d[1] + ' until"></div>'; }).join('') +
+      '<label class="tp-label" for="dyHours">Hours wanted a week</label><input class="tp-input" id="dyHours" inputmode="numeric" placeholder="Optional" value="' + esc(c.hoursWanted) + '">';
+  }
+  function readDays(root) { var days = {}; DAYS.forEach(function (d) { if ($('[data-day="' + d[0] + '"]', root).checked) days[d[0]] = { from: $('[data-from="' + d[0] + '"]', root).value, to: $('[data-to="' + d[0] + '"]', root).value }; }); return { days: days, hoursWanted: $('#dyHours', root).value.trim() }; }
+  function unavEditor(c) {
+    return (c.unavailable.length ? c.unavailable.map(function (u) { return '<div class="tp-row static" style="padding:9px 0"><span class="tp-t"><b>' + unavText(u) + '</b></span><button type="button" class="tp-btn tp-sm tp-ghost" data-unavdel="' + esc(u.id) + '">Remove</button></div>'; }).join('') : '<p class="muted small" style="margin:4px 0 8px">None coming up.</p>') +
+      '<div class="fgrid"><div><label class="tp-label" for="unFrom">First day</label><input class="tp-input" id="unFrom" type="date"></div><div><label class="tp-label" for="unTo">Last day</label><input class="tp-input" id="unTo" type="date"></div></div>' +
+      '<label class="tp-label" for="unNote">Note</label><input class="tp-input" id="unNote" maxlength="200" placeholder="Optional"><div class="acts"><button type="button" class="tp-btn tp-ghost" id="unAdd">Add unavailable dates</button></div>';
+  }
+  /* Wires the two editors above. personId is null on the cleaner's own page. after() redraws. */
+  function wireDays(personId, after, fail) {
+    var go = function (fn, args, b) { if (b) { b.disabled = true; } return load(fn, args).then(after).catch(function (e) { if (b) b.disabled = false; fail((e && e.message) || 'That didn\'t save. Try again.'); }); };
+    if ($('#dySave')) $('#dySave').addEventListener('click', function () { go('saveDays', [personId, readDays(document)], this).then(function () { TG.toast('Open days saved'); }); });
+    if ($('#unAdd')) $('#unAdd').addEventListener('click', function () { go('addUnavailable', [personId, { from: $('#unFrom').value, to: $('#unTo').value || $('#unFrom').value, note: $('#unNote').value }], this); });
+    $$('[data-unavdel]').forEach(function (b) { b.addEventListener('click', function () { go('removeUnavailable', [b.dataset.unavdel], b); }); });
+  }
+  function openCleaner(id, err) {
+    var c = D.team.cleaners.filter(function (x) { return x.id === id; })[0]; if (!c) return;
+    TG.sheet(TG.sheetHead(c.name, dots([esc(c.email), esc(c.phone), c.signedIn ? 'has signed in' : 'hasn\'t signed in yet'])) +
+      '<div class="tp-err" id="clErr" role="alert"' + (err ? '' : ' hidden') + '>' + esc(err || '') + '</div>' +
+      (c.jobberName ? '' : '<div class="tp-err">Not matched to a name in Jobber yet, so their jobs can\'t be found. Tap Change details.</div>') +
+      '<label class="tp-label">Open for jobs</label><p class="muted small" style="margin:0 0 6px">Tick the days they take jobs and the hours. They can set this themselves on their hub page.</p>' + daysEditor(c) +
+      '<div class="acts"><button type="button" class="tp-btn" id="dySave">Save open days</button></div>' +
+      '<label class="tp-label" style="margin-top:18px">Unavailable dates</label>' + unavEditor(c) +
+      '<div class="acts"><button type="button" class="tp-btn tp-ghost" id="clEdit">Change details</button><button type="button" class="tp-btn tp-ghost" data-close>Done</button></div>');
+    wireDays(c.id, function () { if ($('#sheet')) openCleaner(id); }, function (m) { openCleaner(id, m); });
+    $('#clEdit').addEventListener('click', function () { cleanerForm(c); });
+  }
+  function cleanerForm(c) {
+    TG.sheet(TG.sheetHead(c ? 'Change details' : 'Add a cleaner', 'They sign in with this email and see only their own jobs, offers and days.') + '<form id="cfForm" novalidate autocomplete="off">' +
+      '<label class="tp-label" for="cfName">Name</label><input class="tp-input" id="cfName" maxlength="80" value="' + esc(c ? c.name : '') + '">' +
+      '<label class="tp-label" for="cfEmail">Email</label><input class="tp-input" id="cfEmail" type="email" inputmode="email" autocapitalize="off" value="' + esc(c ? c.email : '') + '">' +
+      '<label class="tp-label" for="cfPhone">Phone</label><input class="tp-input" id="cfPhone" inputmode="tel" placeholder="Optional" value="' + esc(c ? c.phone : '') + '">' +
+      '<label class="tp-label" for="cfJobber">Name in Jobber</label><select class="tp-input" id="cfJobber"><option value="' + esc(c ? c.jobberName : '') + '">' + esc(c && c.jobberName ? c.jobberName : 'Loading names…') + '</option></select>' +
+      '<p class="muted small" style="margin:6px 0 0">This is how the hub finds their visits. Pick the name exactly as Jobber shows it on the schedule.</p>' +
+      '<div class="tp-err" id="cfErr" role="alert" hidden></div>' +
+      '<div class="acts"><button type="submit" class="tp-btn" id="cfSave">' + (c ? 'Save' : 'Add cleaner') + '</button>' + (c ? '<button type="button" class="tp-btn tp-ghost" id="cfRemove">Take off the list</button>' : '<button type="button" class="tp-btn tp-ghost" data-close>Cancel</button>') + '</div></form>');
+    var fail = function (m) { var e = $('#cfErr'); if (e) { e.hidden = false; e.textContent = m; } };
+    call('getJobberNames', []).then(function (j) { var sel = $('#cfJobber'); if (!sel) return; var cur = c ? c.jobberName : '', taken = D.team.cleaners.filter(function (x) { return !c || x.id !== c.id; }).map(function (x) { return x.jobberName; });
+      sel.innerHTML = '<option value="">Not matched yet</option>' + JSON.parse(j).filter(function (n) { return taken.indexOf(n) < 0; }).concat(cur && JSON.parse(j).indexOf(cur) < 0 ? [cur] : []).map(function (n) { return '<option' + (n === cur ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join(''); }).catch(function () {});
+    $('#cfForm').addEventListener('submit', function (e) { e.preventDefault(); var b = $('#cfSave'); b.disabled = true;
+      load('saveCleaner', [{ id: c ? c.id : null, name: $('#cfName').value, email: $('#cfEmail').value, phone: $('#cfPhone').value, jobberName: $('#cfJobber').value }]).then(function () { TG.closeSheet(); TG.toast(c ? 'Saved' : 'Added. They can sign in with that email now.'); })
+        .catch(function (x) { b.disabled = false; fail((x && x.message) || 'That didn\'t save. Try again.'); }); });
+    if (c) $('#cfRemove').addEventListener('click', function () { if (this.dataset.sure !== '1') { this.dataset.sure = '1'; this.textContent = 'Tap again to take off the list'; return; } this.disabled = true;
+      load('removeCleaner', [c.id]).then(function () { TG.closeSheet(); TG.toast(c.name + ' is off the list and can\'t sign in'); }).catch(function (x) { fail((x && x.message) || 'That didn\'t save.'); }); });
+  }
+  function okClash(key) {
+    var c = D.team.conflicts.filter(function (x) { return x.visitId + '|' + x.personId === key; })[0]; if (!c) return;
+    TG.sheet(TG.sheetHead('OK this clash', esc(c.name) + ' ' + esc(c.why.join('; ')) + '. ' + esc(c.client) + ', ' + esc(c.when) + '.') +
+      '<label class="tp-label" for="okWhy">Why is it OK?</label><input class="tp-input" id="okWhy" maxlength="300" placeholder="They said they can do this one"><div class="tp-err" id="okErr" role="alert" hidden></div>' +
+      '<div class="acts"><button type="button" class="tp-btn" id="okSave">OK it</button><button type="button" class="tp-btn tp-ghost" data-close>Cancel</button></div>');
+    $('#okSave').addEventListener('click', function () { var b = this; b.disabled = true;
+      load('okConflict', [c.visitId, c.personId, $('#okWhy').value]).then(function () { TG.closeSheet(); TG.toast('Noted'); }).catch(function (x) { b.disabled = false; $('#okErr').hidden = false; $('#okErr').textContent = (x && x.message) || 'That didn\'t save.'; }); });
+  }
+
+  /* ---------- hiring list ---------- */
+  var STAGES = [['applied', 'Applied'], ['phone', 'Phone call'], ['trial', 'Trial clean'], ['offered', 'Offered jobs'], ['active', 'Taking jobs'], ['no', 'Not moving forward']];
+  function hiringView() {
+    var A = D.team.applicants, html = sect('Hiring', '<button type="button" data-applicantadd>Add a person</button>', String(A.filter(function (a) { return a.stage !== 'no' && a.stage !== 'active'; }).length) + ' in progress');
+    if (!A.length) return html + '<div class="glass">' + empty('Nobody on the hiring list yet. Add each applicant, then move them along: phone call, trial clean, offered jobs, taking jobs.') + '</div>';
+    STAGES.forEach(function (st) { var rows = A.filter(function (a) { return a.stage === st[0]; }); if (!rows.length) return;
+      html += '<div class="glass" style="margin-bottom:12px"><div class="sub"><span>' + st[1] + '</span><span class="num">' + rows.length + '</span></div>' + list(rows, function (a) {
+        return row({ tile: tile(initial(a.name), st[0] === 'no' ? 'tp-plain' : ''), title: esc(a.name), sub: dots([a.phoneScore != null ? 'Phone ' + a.phoneScore + '/25' : '', a.trialScore != null ? 'Trial ' + a.trialScore + '/30' : '', a.standardsSigned ? 'Standards signed' : '', esc(a.source)]) || 'Added ' + esc(fmtDate(a.created)),
+          sub2: a.checkinDue ? '<em class="badtxt" style="font-style:normal">30-day check-in due ' + esc(fmtDate(a.checkinDate)) + '</em>' : (a.stage === 'active' && a.checkinDate && !a.checkinDone ? '30-day check-in ' + esc(fmtDate(a.checkinDate)) : ''), attrs: 'data-applicant="' + esc(a.id) + '"' }); }, { max: st[0] === 'no' ? 3 : 12 }) + '</div>'; });
+    return html;
+  }
+  function applicantForm(id) {
+    var a = id ? D.team.applicants.filter(function (x) { return x.id === id; })[0] : null; if (id && !a) return; a = a || { stage: 'applied' };
+    var v = function (k) { return esc(a[k] == null ? '' : a[k]); };
+    TG.sheet(TG.sheetHead(a.id ? a.name : 'Add a person', 'Scores come from the Hiring and Job Standards Kit: phone call out of 25, trial clean out of 30.') + '<form id="apForm" novalidate autocomplete="off">' +
+      '<label class="tp-label" for="apName">Name</label><input class="tp-input" id="apName" maxlength="120" value="' + v('name') + '">' +
+      '<div class="fgrid"><div><label class="tp-label" for="apPhone">Phone</label><input class="tp-input" id="apPhone" inputmode="tel" value="' + v('phone') + '"></div><div><label class="tp-label" for="apSource">Found through</label><input class="tp-input" id="apSource" maxlength="80" placeholder="Indeed, referral" value="' + v('source') + '"></div></div>' +
+      '<label class="tp-label" for="apStage">Stage</label><select class="tp-input" id="apStage">' + STAGES.map(function (s) { return '<option value="' + s[0] + '"' + (a.stage === s[0] ? ' selected' : '') + '>' + s[1] + '</option>'; }).join('') + '</select>' +
+      '<div class="fgrid"><div><label class="tp-label" for="apPs">Phone score /25</label><input class="tp-input" id="apPs" inputmode="numeric" value="' + v('phoneScore') + '"></div><div><label class="tp-label" for="apTs">Trial score /30</label><input class="tp-input" id="apTs" inputmode="numeric" value="' + v('trialScore') + '"></div></div>' +
+      '<label class="tp-label" for="apDays">Days they said they\'re open</label><input class="tp-input" id="apDays" maxlength="200" value="' + v('openDays') + '">' +
+      '<div class="fgrid"><div><label class="tp-label" for="apSigned">Standards signed</label><input class="tp-input" id="apSigned" type="date" value="' + v('standardsSigned') + '"></div><div><label class="tp-label" for="apCheck">30-day check-in</label><input class="tp-input" id="apCheck" type="date" value="' + v('checkinDate') + '"></div></div>' +
+      '<label class="tp-row" style="padding:10px 0;cursor:pointer"><input type="checkbox" class="tick" id="apDone"' + (a.checkinDone ? ' checked' : '') + '><span class="tp-t"><b>30-day check-in done</b></span></label>' +
+      '<label class="tp-label" for="apNotes">Notes</label><textarea class="tp-input" id="apNotes" rows="3" maxlength="2000">' + v('notes') + '</textarea>' +
+      '<div class="tp-err" id="apErr" role="alert" hidden></div><div class="acts"><button type="submit" class="tp-btn" id="apSave">Save</button><button type="button" class="tp-btn tp-ghost" data-close>Cancel</button></div></form>');
+    $('#apForm').addEventListener('submit', function (e) { e.preventDefault(); var b = $('#apSave'); b.disabled = true;
+      load('saveApplicant', [{ id: a.id || null, name: $('#apName').value, phone: $('#apPhone').value, email: a.email || '', source: $('#apSource').value, stage: $('#apStage').value, phoneScore: $('#apPs').value.trim(), trialScore: $('#apTs').value.trim(), openDays: $('#apDays').value,
+        standardsSigned: $('#apSigned').value, checkinDate: $('#apCheck').value, checkinDone: $('#apDone').checked, notes: $('#apNotes').value }]).then(function () { TG.closeSheet(); TG.toast('Saved'); })
+        .catch(function (x) { b.disabled = false; $('#apErr').hidden = false; $('#apErr').textContent = (x && x.message) || 'That didn\'t save. Try again.'; }); });
+  }
+
+  /* ---------- a cleaner's own page: their jobs, their offers, their days. Nothing else. ---------- */
+  function renderCleaner(err) {
+    var M = D.mine, now = M.jobs.filter(function (j) { return !j.next; }), next = M.jobs.filter(function (j) { return j.next; }), waiting = next.filter(function (j) { return j.offer === 'waiting'; }).length;
+    var job = function (j) { var st = OFFER[j.offer];
+      return '<div class="jobcard"><b>' + esc(j.dayText) + ', ' + esc(j.time) + (j.endTime ? ' to ' + esc(j.endTime) : '') + '</b><span>' + esc(j.client) + (j.what ? ' · ' + esc(j.what) : '') + '</span>' + (j.address ? '<span>' + esc(j.address) + '</span>' : '') +
+        (j.crew.length > 1 ? '<span>With ' + esc(j.crew.join(', ')) + '</span>' : '') + (j.notes ? '<span>' + esc(j.notes) + '</span>' : '') + (j.done ? '<span>' + pill('Done', 'ok') + '</span>' : '') +
+        (j.offer ? (j.offer === 'waiting' ? '' : '<span style="margin-top:6px">' + pill(j.offer === 'accepted' ? 'You accepted' : j.offer === 'declined' ? 'You declined' : 'You reported a conflict', st[1]) + (j.offerNote ? ' ' + esc(j.offerNote) : '') + '</span>') +
+          '<div class="acts"><button type="button" class="tp-btn tp-sm' + (j.offer === 'accepted' ? '' : ' tp-ghost') + '" data-offer="accepted" data-visit="' + esc(j.id) + '">Accept</button><button type="button" class="tp-btn tp-sm tp-ghost" data-offer="declined" data-visit="' + esc(j.id) + '">Decline</button><button type="button" class="tp-btn tp-sm tp-ghost" data-offer="conflict" data-visit="' + esc(j.id) + '">I have a conflict</button></div>' : '') + '</div>'; };
+    $('#tab-overview').innerHTML = '<div class="tp-overlap" style="height:1px"></div><div style="margin-top:26px">' + (err ? '<div class="tp-err" role="alert">' + esc(err) + '</div>' : '') +
+      sect('Job offers for next week', '', next.length ? (waiting ? waiting + ' to answer' : 'all answered') : '') + '<div class="glass">' + (next.length ? next.map(job).join('') : empty('No jobs are up for next week yet.')) +
+      '<div class="note" style="border-top:1px solid var(--tp-line)">Accept the jobs you want. Declining is fine. Please answer by ' + esc(M.answerBy) + '.</div></div>' +
+      sect('This week', '', plural(now.length, 'job')) + '<div class="glass">' + (now.length ? now.map(job).join('') : empty('Nothing on the schedule for you this week.')) + '</div>' +
+      sect('Days you\'re open for jobs') + '<div class="glass pad"><p class="muted small" style="margin:0 0 6px">Tick the days you want jobs and the hours you can work. Change it any time.</p>' + daysEditor(M) + '<div class="acts" style="margin-top:14px"><button type="button" class="tp-btn tp-block" id="dySave">Save my days</button></div></div>' +
+      sect('Dates you\'re unavailable') + '<div class="glass pad"><p class="muted small" style="margin:0 0 6px">Add any dates you can\'t take jobs. Nobody has to approve it.</p>' + unavEditor(M) + '</div>' +
+      '<div style="margin-top:18px"><button type="button" class="tp-btn tp-ghost tp-block" id="clOut">Sign out</button></div></div>';
+    wireDays(null, function () {}, function (m) { renderCleaner(m); window.scrollTo(0, 0); });
+    $('#clOut').addEventListener('click', function () { if (window.HUBAUTH) window.HUBAUTH.signOut(); });
+    $$('#tab-overview [data-offer]').forEach(function (b) { b.addEventListener('click', function () {
+      var st = b.dataset.offer, id = b.dataset.visit, send = function (note) { load('answerOffer', [id, st, note || '']).then(function () { TG.closeSheet(); TG.toast(st === 'accepted' ? 'Accepted' : st === 'declined' ? 'Declined. Thanks for letting us know.' : 'Thanks. The office will see it.'); }).catch(function (x) { TG.closeSheet(); renderCleaner((x && x.message) || 'That didn\'t save. Try again.'); }); };
+      if (st === 'accepted') { b.disabled = true; return send(''); }
+      TG.sheet(TG.sheetHead(st === 'declined' ? 'Decline this job' : 'Report a conflict', st === 'declined' ? 'That\'s fine. A note helps the office, but you don\'t have to give one.' : 'Say what clashes, like the time or another job.') +
+        '<label class="tp-label" for="ofNote">Note</label><input class="tp-input" id="ofNote" maxlength="300" placeholder="Optional"><div class="acts"><button type="button" class="tp-btn" id="ofGo">' + (st === 'declined' ? 'Decline' : 'Send') + '</button><button type="button" class="tp-btn tp-ghost" data-close>Cancel</button></div>');
+      $('#ofGo').addEventListener('click', function () { this.disabled = true; send($('#ofNote').value); });
+    }); });
   }
 
   /* ---------- load the bank's monthly file ---------- */
@@ -1512,7 +1668,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       (c.hidden ? '' : stat('Cash in, ' + m0, money(c.thisMonth), money(c.lastMonth) + ' in ' + esc(m1))) +
       stat('Not billed yet', money(u.drafts.t + u.jobs.t), plural(u.drafts.n, 'draft') + ', ' + plural(u.jobs.n, 'job')) +
       '</div>';
-    var html = hero + stats + TG.seg('money', (c.hidden ? [] : [['history', c.bank ? 'Bank' : 'History']]).concat([['todo', 'To do'], ['owed', 'Who owes']]).concat(me.owner || me.bookkeeper ? [['spending', 'Spending', SPEND ? SPEND.toSortCount : 0]] : []), v);
+    var html = hero + stats + TG.seg('money', (c.hidden ? [] : [['history', c.bank ? 'Bank' : 'History']]).concat([['todo', 'To bill'], ['owed', 'Who owes']]).concat(me.owner || me.bookkeeper ? [['spending', 'Spending', SPEND ? SPEND.toSortCount : 0]] : []), v);
 
     if (v === 'todo') {
       var todos = [];
@@ -1524,7 +1680,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       var links = (o.pastDue.n ? row({ tile: tile('dollar', 'tp-red'), title: 'Follow up on ' + plural(o.pastDue.n, 'past-due invoice'), sub: plural(nClients, 'client') + ', oldest ' + Math.max.apply(null, o.pastDue.list.map(function (i) { return i.daysLate || 0; })) + ' days late', right: '<span class="amt num">' + money(o.pastDue.t) + '</span>', attrs: 'data-go="money" data-seg-go="owed"' }) : '') +
         (me.bookkeeper && e.inbox.length ? row({ tile: tile('receipt'), title: 'Enter ' + plural(e.inbox.length, 'expense') + ' in Jobber', sub: 'Added in the hub, waiting to go into Jobber', right: '<span class="amt num">' + money(e.inbox.reduce(function (s, x) { return s + x.amount; }, 0)) + '</span>', attrs: 'data-go="money" data-seg-go="expenses"' }) : '');
       var count = todos.length + (o.pastDue.n ? 1 : 0) + (me.bookkeeper && e.inbox.length ? 1 : 0);
-      html += sect('To do', '', count ? plural(count, 'item') : '') + '<div class="glass">' + links + (todos.length ? todos.map(fold).join('') : (links ? '' : empty('Nothing needs attention right now.'))) + '</div>';
+      html += sect('To bill', '', count ? plural(count, 'item') : '') + '<div class="glass">' + links + (todos.length ? todos.map(fold).join('') : (links ? '' : empty('Nothing needs attention right now.'))) + '</div>';
     } else if (v === 'owed') {
       html += owedView();
     } else if (v === 'spending' && (me.owner || me.bookkeeper)) {
@@ -1689,9 +1845,11 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
   /* ---------- More: leads, hiring, links, about ---------- */
   function renderMore() {
     var hs = D.hiring.summary, L = D.hiring.links, me = D.me, v = view.more;
-    var html = '<div class="tp-overlap" style="height:1px"></div><div style="margin-top:30px">' + TG.seg('more', [['leads', 'Leads', D.inquiries.requests.filter(isNewReq).length], ['links', 'Links']], v) + '</div>';
+    var html = '<div class="tp-overlap" style="height:1px"></div><div style="margin-top:30px">' + TG.seg('more', [['leads', 'Leads', D.inquiries.requests.filter(isNewReq).length], ['team', 'Team', D.team.open + D.team.offers.declined + D.team.offers.conflict], ['hiring', 'Hiring', D.team.applicants.filter(function (a) { return a.checkinDue; }).length], ['links', 'Links']], v) + '</div>';
     if (v === 'leads') html += leadsView();
-    else if (v === 'hiring') {
+    else if (v === 'team') html += teamView();
+    else if (v === 'hiring') html += hiringView();
+    else if (v === 'indeed') {
       html += sect('Hiring', '', hs ? 'Indeed, checked ' + esc(ago(hs.checked)) : '');
       if (!hs) html += '<div class="glass">' + empty('Indeed counts haven\'t been checked yet. They update every 30 minutes.') + '</div>';
       else html += '<div class="tp-stats">' + stat('New this week', hs.apps7, 'applications') + stat('Last 30 days', hs.apps30, 'applications') + stat('Not opened yet', hs.unread, 'applications') + stat('Candidate messages', hs.msgsUnread, hs.msgs30 + ' in 30 days') + '</div>' +
@@ -1934,6 +2092,8 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
   /* ---------- render ---------- */
   function render() {
     $('#loading').innerHTML = '';
+    document.body.classList.toggle('cleaner', !!D.me.cleaner);
+    if (D.me.cleaner) { greet(); $('#who').textContent = D.me.name || ''; $('#updated').innerHTML = '<span class="syncdot"></span><span>Updated ' + esc(ago(D.updated)) + '</span>'; renderCleaner(); return; }
     greet();
     var age = Date.now() - new Date(D.updated), stale = age > 90 * 60000, st = $('#updated');
     st.classList.toggle('stale', stale);
@@ -1941,7 +2101,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     st.title = new Date(D.updated).toLocaleString();
     $('#who').textContent = D.me.name || '';
     setBell(); var cb = $('#chatBtn'); cb.hidden = !D.chatUrl; if (D.chatUrl) cb.href = safeUrl(D.chatUrl);
-    setBadge('more', D.inquiries.requests.filter(isNewReq).length);
+    setBadge('more', D.inquiries.requests.filter(isNewReq).length + D.team.open + D.team.offers.declined + D.team.offers.conflict);
     setBadge('supplies', D.supplies.low);
     setBadge('money', D.me.bookkeeper ? D.expenses.inbox.length : 0);
     renderOverview(); renderSchedule(); renderMoney(); renderClients(); renderSupplies(); renderMore(); wireUpdate();
@@ -1960,6 +2120,12 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     var tb = t.closest('[data-tab]'); if (tb) { goTab(tb.dataset.tab); return; }
     var tn = t.closest('[data-todonote]'); if (tn) { openTodoNotes(tn.dataset.todonote); return; }
     if (t.closest('[data-todoadd]')) { todoForm(null); return; }
+    if (t.closest('[data-cleaneradd]')) { cleanerForm(null); return; }
+    var cl2 = t.closest('[data-cleaner]'); if (cl2) { openCleaner(cl2.dataset.cleaner); return; }
+    var oc = t.closest('[data-okclash]'); if (oc) { okClash(oc.dataset.okclash); return; }
+    if (t.closest('[data-applicantadd]')) { applicantForm(null); return; }
+    var ap = t.closest('[data-applicant]'); if (ap) { applicantForm(ap.dataset.applicant); return; }
+    if (t.closest('#putOffers')) { var pb = t.closest('#putOffers'); pb.disabled = true; load('putOffers', []).then(function () { TG.toast('Offers are up. Let the cleaners know.'); }).catch(function (x) { pb.disabled = false; TG.toast((x && x.message) || 'That didn\'t save.'); }); return; }
     var te = t.closest('[data-todoedit]'); if (te) { todoForm(te.dataset.todoedit); return; }
     var ci = t.closest('[data-clientid]'); if (ci) { openClientPage(ci.dataset.clientid); return; }
     var ck = t.closest('[data-clientkind]'); if (ck) { clientKind = ck.dataset.clientkind; clientQ = ''; renderClients(); return; }
@@ -2025,7 +2191,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       '<label class="tp-label">Look</label>' + TG.seg('theme', [['light', 'Light'], ['dark', 'Dark']], cur) +
       '<label class="tp-row" style="padding:10px 0;cursor:pointer"><input type="checkbox" class="tick" id="compactTick"' + (document.body.classList.contains('compact') ? ' checked' : '') + '>' +
       '<span class="tp-t"><b>Compact home</b><span>Hides the email briefing, new inquiries and hiring cards on Home. They stay on their own tabs.</span></span></label>' +
-      '<label class="tp-label">Phone notifications</label><div class="pushbox" id="pushBox"><p style="margin:0">Checking this device…</p></div>' +
+      (D && D.me.cleaner ? '' : '<label class="tp-label">Phone notifications</label><div class="pushbox" id="pushBox"><p style="margin:0">Checking this device…</p></div>') +
       '<div class="acts"><button type="button" class="tp-btn tp-ghost" data-close id="setRefresh">' + TP.svg('refresh') + 'Get the latest</button><button type="button" class="tp-btn" data-close>Done</button></div>' +
       '<div class="acts"><button type="button" class="tp-btn tp-ghost tp-block" id="setUpdate">Check for updates</button></div>' +
       '<p class="muted small" style="margin:8px 0 0;text-align:center">Version ' + esc(PAGE_VERSION) + '</p>' +
@@ -2038,7 +2204,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       checkUpdate().then(function (v) { if (v) { TG.closeSheet(); TG.toast('Version ' + v + ' is ready. Tap the bar at the top to load it.'); } else if (b.isConnected) { b.disabled = false; b.textContent = 'You\'re on the latest version'; } })
         .catch(function () { if (b.isConnected) { b.disabled = false; b.textContent = 'Couldn\'t check. Tap to try again'; } });
     });
-    call('getPush', []).then(function (j) { drawPush(JSON.parse(j)); }).catch(function () { drawPush({ supported: false, kinds: [] }); });
+    if ($('#pushBox')) call('getPush', []).then(function (j) { drawPush(JSON.parse(j)); }).catch(function () { drawPush({ supported: false, kinds: [] }); });
   }
   /* Phone notifications, inside Settings. Each device is switched on by itself; the ticks are the person's and follow them. */
   function drawPush(st, err) {

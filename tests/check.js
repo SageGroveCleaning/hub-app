@@ -176,6 +176,53 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
   ok(/Result: The person tapped Skip/.test(await text(s.page, '#chatLog')), 'Skip changes nothing and tells the assistant');
   await s.page.screenshot({ path: path.join(shots, 'assistant.png') }); await noSideScroll(s.page, 'assistant sheet');
   ok(!s.errs.length, 'no page errors with the top bar, bell and assistant: ' + s.errs.join(' | ')); await s.ctx.close();
+  // the team: cleaners, open days, unavailable dates, clashes, job offers, hiring
+  s = await open({ role: 'manager' });
+  const runT = (fn, args) => s.page.evaluate(([f, a]) => window.HUBCALL(f, a).then(x => { try { return JSON.parse(x); } catch (e) { return x; } }, e => ({ err: e.message })), [fn, args]);
+  let tm = (await runT('getHubData', [])).team;
+  const jam = tm.cleaners.find(c => c.name === 'Jamie');
+  ok(tm.cleaners.length === 2 && jam.jobberName === 'Alex Sample' && jam.signedIn && Object.keys(jam.days).length === 6 && jam.unavailable.length === 1 && jam.week.length === 7 && jam.week.some(w => w.state === 'away'), 'team: cleaners with their open days, unavailable dates and the week ahead');
+  ok(tm.conflicts.length >= 1 && tm.conflicts.every(c => c.name === 'Jamie') && tm.conflicts.some(c => /is unavailable/.test(c.why.join()) && /Family visiting/.test(c.why.join())) && tm.open === tm.conflicts.length, 'a visit on a date a cleaner is unavailable is flagged as a clash');
+  ok(tm.offers.rows.length >= 1 && tm.offers.notUp === tm.offers.rows.length && tm.offers.rows.every(r => r.name === 'Jamie' && r.status === ''), 'next week\'s visits for cleaners on the list are ready to put up as offers');
+  let hdT = await runT('getHubData', []); ok(hdT.notices.items.some(n => n.kind === 'clash' && /Jamie is unavailable/.test(n.title)), 'the bell carries schedule clashes');
+  const c0 = tm.conflicts[0]; tm = (await runT('okConflict', [c0.visitId, c0.personId, 'ok'])); ok(/why this is OK/.test(tm.err), 'OKing a clash needs a reason');
+  tm = (await runT('okConflict', [c0.visitId, c0.personId, 'She said she can do this one'])).team; ok(tm.open === tm.conflicts.length - 1 && tm.conflicts.find(c => c.visitId === c0.visitId).ok.by === 'Riley', 'an OK\'d clash keeps the reason and who OK\'d it');
+  const nOffers = tm.offers.rows.length; tm = (await runT('putOffers', [])).team; ok(tm.offers.waiting === nOffers && tm.offers.notUp === 0, 'putting offers up marks each one as waiting for an answer');
+  tm = (await runT('putOffers', [])).team; ok(tm.offers.waiting === nOffers, 'putting them up again changes nothing');
+  let rT = await runT('saveCleaner', [{ name: 'Pat', email: 'nope' }]); ok(/email/.test(rT.err), 'a cleaner needs a real email');
+  rT = await runT('saveCleaner', [{ name: 'Pat', email: 'JAMIE@example.com' }]); ok(/already on/.test(rT.err), 'the same email twice is refused');
+  rT = await runT('saveCleaner', [{ name: 'Pat Newperson', email: 'Pat@Example.com', jobberName: 'Jordan Example' }]); const pat = rT.team.cleaners.find(c => c.name === 'Pat Newperson'); ok(pat && pat.email === 'pat@example.com' && !pat.signedIn && pat.jobs7 > 0, 'a new cleaner is added, matched to their Jobber name, and their jobs are counted');
+  rT = await runT('saveDays', [pat.id, { days: { mon: { from: '09:00', to: '13:00' }, tue: { from: '14:00', to: '10:00' } }, hoursWanted: '20' }]); const pat2 = rT.team.cleaners.find(c => c.id === pat.id);
+  ok(pat2.days.mon.from === '09:00' && pat2.days.tue && !pat2.days.tue.from && pat2.hoursWanted === 20, 'open days save; hours that run backwards are dropped but the day stays open');
+  ok(rT.team.conflicts.some(c => c.name === 'Pat Newperson' && /isn.t open for jobs on|is open 9 AM to 1 PM/.test(c.why.join())), 'visits outside a cleaner\'s open days or hours are flagged');
+  rT = await runT('addUnavailable', [pat.id, { from: '2026-12-10', to: '2026-12-08' }]); ok(/before the first/.test(rT.err), 'unavailable dates must run forwards');
+  rT = await runT('saveApplicant', [{ name: 'Dana Applicant', phoneScore: '30' }]); ok(/0 to 25/.test(rT.err), 'a phone score over 25 is refused');
+  rT = await runT('saveApplicant', [{ name: 'Dana Applicant', phoneScore: '21', stage: 'phone', source: 'Indeed' }]); const dana = rT.team.applicants[0]; ok(dana.stage === 'phone' && dana.phoneScore === 21 && !dana.checkinDate, 'an applicant is added with their phone score');
+  rT = await runT('saveApplicant', [{ id: dana.id, name: 'Dana Applicant', stage: 'active' }]); ok(/^\d{4}-\d{2}-\d{2}$/.test(rT.team.applicants[0].checkinDate) && !rT.team.applicants[0].checkinDue, 'moving someone to "taking jobs" sets a 30-day check-in');
+  await s.page.reload(); await s.page.waitForTimeout(800); await s.page.click('#nav [data-tab="more"]'); await s.page.click('#tab-more .seg [data-v="team"]'); await s.page.waitForTimeout(300);
+  const tv = await text(s.page, '#tab-more'); ok(/schedule clashes/i.test(tv) && /job offers/i.test(tv) && /the week ahead/i.test(tv) && /Jamie/.test(tv) && /OK it/.test(tv), 'Team screen: clashes, offers, the week ahead, cleaners');
+  ok(!/employee|shift|attendance|time off|performance/i.test(tv), 'Team screen uses contractor wording'); await noSideScroll(s.page, 'team'); await s.page.screenshot({ path: path.join(shots, 'team.png'), fullPage: true });
+  await s.page.click('#tab-more [data-cleaner]'); await s.page.waitForTimeout(300); ok(/Open for jobs/.test(await text(s.page, '#sheet')) && (await s.page.$$('#sheet [data-day]')).length === 7, 'a cleaner\'s sheet has the seven-day open-for-jobs editor');
+  await s.page.fill('#unFrom', '2027-01-04'); await s.page.click('#unAdd'); await s.page.waitForTimeout(500); ok(/Jan 4/.test(await text(s.page, '#sheet')), 'adding an unavailable date from the sheet shows it'); await s.page.screenshot({ path: path.join(shots, 'cleaner-sheet.png') });
+  await s.page.click('#sheet [data-close]'); await s.page.click('#tab-more .seg [data-v="hiring"]'); await s.page.waitForTimeout(200);
+  await s.page.click('[data-applicantadd]'); await s.page.waitForTimeout(200); await s.page.fill('#apName', 'Dana Applicant'); await s.page.selectOption('#apStage', 'active'); await s.page.click('#apSave'); await s.page.waitForTimeout(500); await s.page.screenshot({ path: path.join(shots, 'hiring.png'), fullPage: true });
+  ok(/Dana Applicant/.test(await text(s.page, '#tab-more')) && /taking jobs/i.test(await text(s.page, '#tab-more')), 'Hiring screen lists people by stage');
+  ok(!s.errs.length, 'no page errors on Team and Hiring: ' + s.errs.join(' | ')); await s.ctx.close();
+  // a cleaner's own page
+  for (const w of [390, 340]) { s = await open({ role: 'cleaner', w });
+    const cp = await text(s.page, '#tab-overview');
+    ok(/job offers for next week/i.test(cp) && /this week/i.test(cp) && /days you.re open for jobs/i.test(cp) && /dates you.re unavailable/i.test(cp) && /Declining is fine/.test(cp), 'cleaner page: offers, this week, open days, unavailable dates: ' + w);
+    ok(!(await s.page.isVisible('#nav')) && !(await s.page.isVisible('#bellBtn')) && !(await s.page.isVisible('#askBtn')) && !/\$\d/.test(cp) && !/past due|invoice|owed/i.test(cp), 'cleaner page has no money, no office tabs, no assistant: ' + w);
+    ok(!/employee|shift|attendance|time off|approve/i.test(cp.replace(/Nobody has to approve it/, '')), 'cleaner page uses contractor wording: ' + w); await noSideScroll(s.page, 'cleaner page ' + w);
+    if (w === 390) { await s.page.screenshot({ path: path.join(shots, 'cleaner-page.png'), fullPage: true });
+      const cd = await s.page.evaluate(() => window.HUBCALL('getHubData').then(JSON.parse)); ok(cd.me.cleaner && cd.mine.jobs.length > 0 && cd.mine.waiting > 0 && !cd.cash && !cd.owed && !cd.team && cd.mine.jobs.every(j => j.price === undefined), 'a cleaner\'s data is only their own jobs, offers and days');
+      await s.page.click('#tab-overview [data-offer="accepted"]'); await s.page.waitForTimeout(500); ok(/You accepted/.test(await text(s.page, '#tab-overview')), 'accepting an offer shows as accepted');
+      await s.page.click('#tab-overview .jobcard:nth-child(2) [data-offer="declined"]').catch(() => s.page.click('#tab-overview [data-offer="declined"]')); await s.page.waitForTimeout(250); await s.page.fill('#ofNote', 'Out of town'); await s.page.click('#ofGo'); await s.page.waitForTimeout(500);
+      ok(/You declined/.test(await text(s.page, '#tab-overview')) && /Out of town/.test(await text(s.page, '#tab-overview')), 'declining takes an optional note and shows as declined');
+      await s.page.click('[data-day="sun"]'); await s.page.click('#dySave'); await s.page.waitForTimeout(500); ok(await s.page.$eval('[data-day="sun"]', e => e.checked), 'a cleaner can change their own open days');
+      await s.page.click('#menuBtn'); await s.page.waitForTimeout(200); ok(!(await s.page.$('#pushBox')) && await s.page.isVisible('#setSignOut'), 'cleaner settings: look and sign out, no office notifications'); }
+    ok(!s.errs.length, 'no page errors on the cleaner page: ' + s.errs.join(' | ')); await s.ctx.close(); }
+
   // phone notifications and check-for-updates, inside Settings
   s = await open({ role: 'manager' });
   await s.page.click('#menuBtn'); await s.page.waitForTimeout(300);
