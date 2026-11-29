@@ -58,6 +58,7 @@ window.HUBFAKE = (function () {
         add('out', d + '12', 'TRANSFER TO SAVINGS', 1500, 'Owner pay & transfers', 'Owner transfer', 'Owner', 'Owner');
         add('out', d + '15', 'CASH APP*SAM M 0' + m, 1000, 'Cleaner pay', 'Cash App payments'); add('out', d + '15', 'CASH APP*SAM M 1' + m, 1000, 'Cleaner pay', 'Cash App payments'); });
       add('out', '2026-10-20', 'MYSTERY VENDOR 123', 62.54, 'Unknown', 'Unknown charge', '', 'Ask the owner'); add('in', '2026-09-08', 'TRANSFER FROM SAVINGS', 300, 'Owner money in', 'Owner transfer in'); return out; })(),
+    outreach: [{ client_id: 'c6', kind: 'review', at: at(-2), ref: 'aaaaaaaaaaaa' }], feedback: [{ id: 'f1', at: at(-1), ref: null, client_id: null, client_name: '', name: 'Lee', rating: 5, comments: 'Spotless kitchen.', share_ok: true, seen: false }],
     officeJobber: {}, debts: [{ id: 'd1', lender: 'Made-up Capital', kind: 'Advance', original: 15000, balance: 9000, payment: 300, payment_every: 'week', due_day: '', notes: '', active: true, updated_at: at(-3) }], money_settings: [],
     bank_rules: [], person_prefs: [], push_subs: [], visit_overrides: [], applicants: [],
     people: [{ id: 'd', name: 'Jamie', email: 'jamie@example.com', phone: '555-0199', jobber_name: 'Alex Sample', role: 'cleaner', active: true, user_id: 'u1' }, { id: 'e', name: 'Robin', email: 'robin@example.com', phone: '', jobber_name: '', role: 'cleaner', active: true, user_id: null }],
@@ -134,6 +135,7 @@ window.HUBFAKE = (function () {
       if (name === 'push_mark_current') { window.FAKE_MARKED = (window.FAKE_MARKED || 0) + 1; return ok(2); }
       if (name === 'whoami') return ok(role ? [{ id: myId(), name: role === 'manager' ? 'Riley' : role === 'owner' ? 'Morgan' : role === 'cleaner' ? 'Jamie' : 'Casey', role: role }] : []);
       if (name === 'my_jobs') return ok(role !== 'cleaner' ? [] : DB.jobber_visits.filter(function (x) { return x.assigned_names.indexOf('Alex Sample') >= 0 && Date.parse(x.start_at) > now - 2 * DAY; }).map(function (x) { return { id: x.id, start_at: x.start_at, end_at: x.end_at, all_day: false, is_complete: x.is_complete, client_name: x.client_name, title: x.job_title, street: x.street, city: x.city, instructions: 'Key under the mat', crew: x.assigned_names }; }));
+      if (name === 'hub_new_clients') return ok(staff() ? [{ client_id: 'c5', name: 'Pat Firsttime', phone: '(555) 010-5555', first_clean: at(-3, 9), cleans: 1 }, { client_id: 'c6', name: 'Asked Already', phone: '5550106666', first_clean: at(-6, 9), cleans: 2 }] : []);
       if (name === 'bank_link_status') return ok(money() && DB.link ? [DB.link] : []);
       if (name === 'team_office') return ok(staff() ? [{ id: 'a', name: 'Morgan', role: 'owner', jobber_name: DB.officeJobber.a || '' }, { id: 'b', name: 'Casey', role: 'bookkeeper', jobber_name: DB.officeJobber.b || '' }, { id: 'c', name: 'Riley', role: 'manager', jobber_name: DB.officeJobber.c || '' }] : []);
       if (name === 'set_jobber_name') { DB.officeJobber[a.p_person] = a.p_name; return ok(null); }

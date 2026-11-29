@@ -5,7 +5,7 @@ const http = require('http'), fs = require('fs'), path = require('path');
 const root = path.join(__dirname, '..'), shots = process.argv[2] || path.join(root, 'tests', 'shots');
 fs.mkdirSync(shots, { recursive: true });
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.png': 'image/png', '.json': 'application/json', '.webmanifest': 'application/manifest+json' };
-const server = http.createServer((req, res) => { let f = path.join(root, decodeURIComponent(req.url.split('?')[0])); if (f.endsWith(path.sep) || f === root) f = path.join(root, 'index.html');
+const server = http.createServer((req, res) => { let f = path.join(root, decodeURIComponent(req.url.split('?')[0])); if (f.endsWith(path.sep) || f === root) f = path.join(f, 'index.html');
   fs.readFile(f, (e, b) => { if (e) { res.writeHead(404); res.end(); } else { res.writeHead(200, { 'Content-Type': types[path.extname(f)] || 'application/octet-stream' }); res.end(b); } }); });
 let problems = 0, checks = 0;
 const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PROBLEM', label); } };
@@ -253,6 +253,26 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
   ok(!s.errs.length, 'no page errors on Plan and Bank link: ' + s.errs.join(' | ')); await s.ctx.close();
   s = await open({ role: 'manager' }); ok(!(await s.page.$('#tab-money .seg [data-v="plan"]')), 'the manager has no Plan tab'); const mp = await s.page.evaluate(() => window.HUBCALL('getBankLink', []).then(JSON.parse)); ok(mp.linked === false, 'and can\'t see the bank link');
   await s.page.click('#nav [data-tab="supplies"]'); await s.page.waitForTimeout(300); const stick = await s.page.$eval('.suptab thead th', e => getComputedStyle(e).position); ok(stick === 'sticky' && await s.page.isVisible('.suptab .prodname'), 'supplies grid: the heading row stays put and product names wrap on a phone'); await s.page.screenshot({ path: path.join(shots, 'supplies-grid.png') }); await s.ctx.close();
+
+  // reach out: who to text, with the message ready; and the public feedback page
+  s = await open({ role: 'manager' });
+  const ro = await s.page.evaluate(() => window.HUBCALL('getOutreach', []).then(JSON.parse));
+  ok(ro.review.length === 1 && ro.review[0].name === 'Pat Firsttime' && ro.reviewAsked === 1 && /^sms:\+15550105555\?&body=/.test(ro.review[0].sms) && /Hi Pat, it's Riley from Sage Grove Housekeeping/.test(ro.review[0].text) && new RegExp('feedback/\\?r=' + ro.review[0].ref).test(ro.review[0].text), 'reach out: a new client not yet asked, with a ready text that links to the feedback page');
+  ok(ro.quiet.length === 1 && ro.quiet[0].name === 'Town Example Office' && /Hi there,/.test(ro.quiet[0].text) && !/\{/.test(ro.quiet[0].text) && ro.feedback.length === 1 && ro.unseen === 1, 'reach out: a client who has gone quiet (a business is greeted "Hi there"), and what clients said');
+  await s.page.click('#nav [data-tab="more"]'); await s.page.click('#tab-more .seg [data-v="reach"]'); await s.page.waitForTimeout(500);
+  const rv = await text(s.page, '#tab-more'); ok(/ask for a review/i.test(rv) && /haven.t booked in a while/i.test(rv) && /what clients said/i.test(rv) && /The hub sends nothing/.test(rv) && /Spotless kitchen/.test(rv), 'Reach out screen shows the three lists and says a person sends each text');
+  ok((await s.page.getAttribute('#tab-more [data-reach]', 'href')).startsWith('sms:'), 'the Text button opens the phone\'s messages'); await noSideScroll(s.page, 'reach out'); await s.page.screenshot({ path: path.join(shots, 'reach.png'), fullPage: true });
+  ok(!s.errs.length, 'no page errors on Reach out: ' + s.errs.join(' | ')); await s.ctx.close();
+  for (const w of [390, 340]) { const ctx = await browser.newContext({ viewport: { width: w, height: 844 } }); await ctx.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort()); const pg = await ctx.newPage(); const fe = []; pg.on('pageerror', e => fe.push(String(e)));
+    let sent = null; await pg.route('**/rpc/submit_feedback', r => { sent = JSON.parse(r.request().postData()); r.fulfill({ contentType: 'application/json', body: 'true' }); });
+    await pg.goto('http://localhost:8765/feedback/?r=abcdef123456'); await pg.waitForTimeout(300);
+    ok(/how did we do/i.test(await pg.innerText('h1')) && (await pg.getAttribute('#g1', 'href')).includes('g.page/r/') && (await pg.$$('#stars button')).length === 5, 'feedback page: one question, five stars, and the Google review link is there before any rating: ' + w);
+    await pg.click('#send'); ok(await pg.isVisible('#err'), 'feedback page: an empty answer is not sent: ' + w);
+    await pg.click('#stars button:nth-child(2)'); await pg.fill('#words', 'You missed the stairs.'); if (w === 390) await pg.screenshot({ path: path.join(shots, 'feedback.png'), fullPage: true });
+    await pg.click('#send'); await pg.waitForTimeout(300);
+    ok(sent && sent.p_ref === 'abcdef123456' && sent.p_rating === 2 && sent.p_comments === 'You missed the stairs.' && sent.p_share === false, 'feedback page: sends the rating, the words and the reference: ' + w);
+    ok(await pg.isVisible('#done') && await pg.isVisible('#g2') && (await pg.getAttribute('#g2', 'href')).includes('g.page/r/'), 'feedback page: a low rating is still offered the Google review (no filtering): ' + w);
+    ok(await pg.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1) && !fe.length, 'feedback page fits and has no errors: ' + w + ' ' + fe.join('|')); if (w === 390) await pg.screenshot({ path: path.join(shots, 'feedback-done.png') }); await ctx.close(); }
 
   // phone notifications and check-for-updates, inside Settings
   s = await open({ role: 'manager' });

@@ -1049,6 +1049,39 @@
       return { weeks: 8, rows: rows, jobs: rows.length, long: long.length, short: rows.filter(function (x) { return x.flag === 'Runs short'; }).length, longMin: long.reduce(function (t, x) { return t + x.totalMin; }, 0), noTime: noTime, skipped: skipped, target: 0, partial: false };
     });
   }
+  /* ---------- reaching out to clients. The hub never sends anything: it lines up who to text and what to say, and a person sends it from their own phone. ---------- */
+  var MSG = {
+    review: 'Hi {name}, it\'s {me} from Sage Grove Housekeeping. Thank you for having us! How did we do? It takes a minute: {link}',
+    reengage: 'Hi {name}, it\'s {me} from Sage Grove Housekeeping. It\'s been a little while since your last clean. Want us to get you on the schedule? Just reply here.',
+  };
+  function refCode() { var a = new Uint8Array(6); crypto.getRandomValues(a); return Array.prototype.map.call(a, function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); }
+  function smsLink(phone, text) { var d = String(phone || '').replace(/\D/g, ''); if (d.length === 10) d = '1' + d; return d.length >= 11 ? 'sms:+' + d + '?&body=' + encodeURIComponent(text) : ''; }
+  function firstName(n) { n = String(n || '').trim(); var w = n.split(/\s+/); return !n || w.length > 3 || /\b(llc|inc|office|dental|realty|company|co\.?|church|school|town|city|the)\b/i.test(n) ? 'there' : w[0]; }
+  function outreachData(fresh, clients, log, fb, now) {
+    var base = location.origin + location.pathname.replace(/[^\/]*$/, '') + 'feedback/', me = (ME && ME.name) || 'the team';
+    var last = {}; log.forEach(function (o) { var k = o.kind + '|' + o.client_id; if (!last[k] || o.at > last[k]) last[k] = o.at; });
+    var names = {}; TEAM.forEach(function (p) { names[p.id] = p.name; });
+    var row = function (kind, id, name, phone, extra) { var ref = refCode(), text = MSG[kind].replace('{name}', firstName(name)).replace('{me}', me).replace('{link}', base + '?r=' + ref), asked = last[kind + '|' + id] || '';
+      return Object.assign({ id: id, name: name || 'Client', phone: phone || '', kind: kind, ref: ref, text: text, sms: smsLink(phone, text), asked: asked }, extra); };
+    var review = fresh.filter(function (c) { return time(c.first_clean) < now.getTime() - 2 * 36e5; }).map(function (c) { return row('review', c.client_id, c.name, c.phone, { first: c.first_clean, cleans: num(c.cleans) }); });
+    var quiet = clients.filter(function (c) { var t = time(c.last_visit); return !c.is_archived && !c.is_lead && t && !c.next_visit && now.getTime() - t > 60 * DAY && now.getTime() - t < 400 * DAY; })
+      .map(function (c) { return row('reengage', c.id, c.name || c.company_name, c.phone, { last: c.last_visit, often: often(c.every_days, c.visits_year), price: c.usual_price == null ? null : num(c.usual_price), regular: !!(c.every_days && c.every_days <= 35) }); })
+      .sort(function (a, b) { return (b.regular - a.regular) || time(b.last) - time(a.last); });
+    var recent = function (r, days) { return r.asked && now.getTime() - time(r.asked) < days * DAY; };
+    return { review: review.filter(function (r) { return !r.asked; }), reviewAsked: review.filter(function (r) { return r.asked; }).length, quiet: quiet.filter(function (r) { return !recent(r, 90); }).slice(0, 60), quietAsked: quiet.filter(function (r) { return recent(r, 90); }).length,
+      feedback: fb.map(function (f) { return { id: f.id, at: f.at, client: f.client_name || f.name || 'Someone', name: f.name, rating: f.rating, comments: f.comments, shareOk: f.share_ok, seen: f.seen }; }), unseen: fb.filter(function (f) { return !f.seen; }).length, page: base };
+  }
+  function loadOutreach() {
+    var now = new Date();
+    return Promise.all([ask(sb.rpc('hub_new_clients', { p_days: 30 }), 'New clients'), ask(sb.rpc('hub_clients'), 'Clients'), ask(sb.from('outreach').select('client_id,kind,at').gte('at', new Date(now.getTime() - 200 * DAY).toISOString()).limit(5000), 'Outreach'),
+      ask(sb.from('feedback').select('*').order('at', { ascending: false }).limit(100), 'Feedback')]).then(function (r) { return outreachData(r[0], r[1], r[2], r[3], now); });
+  }
+  var OUTFN = {
+    getOutreach: function () { return loadOutreach().then(JSON.stringify); },
+    /* Note that someone was texted (the person tapped Text). The ref ties any feedback back to this client. */
+    logOutreach: function (clientId, name, kind, ref) { return sb.from('outreach').insert({ client_id: String(clientId), client_name: clean(name, 120), kind: kind === 'review' ? 'review' : 'reengage', ref: String(ref), by: ME && ME.id }).select('id').then(function (r) { saved(r); return '{"ok":true}'; }); },
+    seeFeedback: function () { return sb.from('feedback').update({ seen: true }).eq('seen', false).select('id').then(function (r) { saved(r); return '{"ok":true}'; }); },
+  };
   var PLANFN = {
     getJobHours: function () { return jobHours().then(JSON.stringify); },
     getPlan: function () { return loadPlan().then(JSON.stringify); },
@@ -1075,7 +1108,7 @@
       if (/JWT|token|401|not authenticated/i.test(String(e && e.message))) { gate('email'); }
       throw e;
     });
-    var doer = SUPPLY[fn] || TODO[fn] || SPEND[fn] || CLIENT[fn] || NOTICE[fn] || ASSIST[fn] || PUSH[fn] || TEAMFN[fn] || BANKLINK[fn] || PLANFN[fn];
+    var doer = SUPPLY[fn] || TODO[fn] || SPEND[fn] || CLIENT[fn] || NOTICE[fn] || ASSIST[fn] || PUSH[fn] || TEAMFN[fn] || BANKLINK[fn] || PLANFN[fn] || OUTFN[fn];
     if (doer) { try { return Promise.resolve(doer.apply(null, arguments[1] || [])); } catch (e) { return Promise.reject(e); } }
     return Promise.reject(new Error((LATER[fn] || 'That') + ' hasn\'t moved to the new hub yet. Use the old hub for it for now.'));
   };

@@ -571,11 +571,11 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
 <div id="gate" hidden></div>
 
 <script src="vendor/supabase.js"></script>
-<script src="hub.js?v=2026.11.29.1"></script>
+<script src="hub.js?v=2026.11.29.2"></script>
 <script>
 (function () {
   'use strict';
-  var PAGE_VERSION = '2026.11.29.1';
+  var PAGE_VERSION = '2026.11.29.2';
   var D = null;
 
   /* ---------- small helpers ---------- */
@@ -1053,6 +1053,25 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       '<div class="acts"><button type="button" class="tp-btn" id="okSave">OK it</button><button type="button" class="tp-btn tp-ghost" data-close>Cancel</button></div>');
     $('#okSave').addEventListener('click', function () { var b = this; b.disabled = true;
       load('okConflict', [c.visitId, c.personId, $('#okWhy').value]).then(function () { TG.closeSheet(); TG.toast('Noted'); }).catch(function (x) { b.disabled = false; $('#okErr').hidden = false; $('#okErr').textContent = (x && x.message) || 'That didn\'t save.'; }); });
+  }
+
+  /* ---------- reach out: who to ask for a review, who hasn't booked in a while, what clients said. A person sends every text from their own phone. ---------- */
+  var REACH = null, reachErr = '', reachBusy = false;
+  function reachView() {
+    if (!REACH) { if (!reachBusy && !reachErr) { reachBusy = true; call('getOutreach').then(function (j) { REACH = JSON.parse(j); }).catch(function (e) { reachErr = (e && e.message) || 'This didn\'t load.'; }).then(function () { reachBusy = false; if (view.more === 'reach') renderMore(); }); }
+      return '<div class="glass" style="margin-top:14px">' + (reachErr ? empty(reachErr) : TP.loading('Finding who to reach out to…')) + '</div>'; }
+    var R = REACH, stars = function (n) { return n ? '<span aria-label="' + n + ' of 5 stars" style="letter-spacing:1px;color:var(--hi)">' + '★★★★★'.slice(0, n) + '<span style="opacity:.3">' + '★★★★★'.slice(n) + '</span></span>' : ''; };
+    var textBtn = function (r) { return r.sms ? '<a class="tp-btn tp-sm" href="' + esc(r.sms) + '" data-reach="' + esc(JSON.stringify([r.id, r.name, r.kind, r.ref])) + '">Text</a>' : '<span class="small muted">No phone</span>'; };
+    var one = function (r, sub) { return '<div class="rowwrap one"><div class="tp-row static">' + tile(initial(r.name), 'tp-plain') + '<span class="tp-t"><b>' + esc(r.name) + '</b><span>' + sub + '</span><span class="l2">' + esc(r.phone) + '</span></span></div><span class="rowacts">' + textBtn(r) + '</span></div>'; };
+    var html = '<div class="note free" style="margin-top:12px">Tap <b>Text</b> and your phone opens a message that\'s already written. Read it, change it if you like, and send it yourself. The hub sends nothing. It only remembers who was texted so nobody is asked twice.</div>';
+    html += sect('Ask for a review', '', R.review.length ? String(R.review.length) : '') + '<div class="glass">' + list(R.review, function (r) { return one(r, dots(['First clean ' + esc(fmtDate(r.first)), r.cleans > 1 ? plural(r.cleans, 'clean') + ' so far' : ''])); }, { max: 8, empty: 'No new client is waiting to be asked.' }) +
+      '<div class="note" style="border-top:1px solid var(--tp-line)">New clients whose first clean was in the last 30 days.' + (R.reviewAsked ? ' ' + R.reviewAsked + ' already asked.' : '') + ' The text links to a short page where they rate the clean, and everyone is offered the Google review, happy or not.</div></div>';
+    html += sect('Haven\'t booked in a while', '', R.quiet.length ? String(R.quiet.length) : '') + '<div class="glass">' + list(R.quiet, function (r) { return one(r, dots(['Last clean ' + esc(fmtDate(r.last, { month: 'short', day: 'numeric', year: 'numeric' })), esc(r.often), r.price ? money(r.price) + ' a clean' : ''])); }, { max: 8, empty: 'Nobody has gone quiet.' }) +
+      '<div class="note" style="border-top:1px solid var(--tp-line)">No clean in 60 days and nothing booked. Regular clients first.' + (R.quietAsked ? ' ' + R.quietAsked + ' texted in the last 90 days are left out.' : '') + '</div></div>';
+    html += sect('What clients said', '', R.feedback.length ? String(R.feedback.length) : '') + '<div class="glass">' + list(R.feedback, function (f) { return row({ tile: tile(initial(f.client), f.rating && f.rating <= 3 ? 'tp-amber' : 'tp-green'), title: esc(f.client) + (f.seen ? '' : ' ' + pill('New', 'ok')), sub: stars(f.rating) + (f.rating ? ' · ' : '') + esc(fmtDate(f.at)) + (f.shareOk ? ' · OK to share' : ''), below: f.comments ? esc(f.comments) : '' }); }, { max: 10, empty: 'No answers yet. They show here when a client fills in the feedback page.' }) +
+      '<div class="note" style="border-top:1px solid var(--tp-line)">The feedback page: <a href="' + esc(safeUrl(R.page)) + '" target="_blank" rel="noopener">open it</a>.</div></div>';
+    if (R.unseen) { R.unseen = 0; call('seeFeedback', []).catch(function () {}); }
+    return html;
   }
 
   /* ---------- hiring list ---------- */
@@ -1960,10 +1979,11 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
   /* ---------- More: leads, hiring, links, about ---------- */
   function renderMore() {
     var hs = D.hiring.summary, L = D.hiring.links, me = D.me, v = view.more;
-    var html = '<div class="tp-overlap" style="height:1px"></div><div style="margin-top:30px">' + TG.seg('more', [['leads', 'Leads', D.inquiries.requests.filter(isNewReq).length], ['team', 'Team', D.team.open + D.team.offers.declined + D.team.offers.conflict], ['hiring', 'Hiring', D.team.applicants.filter(function (a) { return a.checkinDue; }).length], ['links', 'Links']], v) + '</div>';
+    var html = '<div class="tp-overlap" style="height:1px"></div><div style="margin-top:30px">' + TG.seg('more', [['leads', 'Leads', D.inquiries.requests.filter(isNewReq).length], ['team', 'Team', D.team.open + D.team.offers.declined + D.team.offers.conflict], ['hiring', 'Hiring', D.team.applicants.filter(function (a) { return a.checkinDue; }).length], ['reach', 'Reach out'], ['links', 'Links']], v) + '</div>';
     if (v === 'leads') html += leadsView();
     else if (v === 'team') html += teamView();
     else if (v === 'hiring') html += hiringView();
+    else if (v === 'reach') html += reachView();
     else if (v === 'indeed') {
       html += sect('Hiring', '', hs ? 'Indeed, checked ' + esc(ago(hs.checked)) : '');
       if (!hs) html += '<div class="glass">' + empty('Indeed counts haven\'t been checked yet. They update every 30 minutes.') + '</div>';
@@ -2237,6 +2257,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     if (t.closest('[data-todoadd]')) { todoForm(null); return; }
     if (t.closest('[data-cleaneradd]')) { cleanerForm(null); return; }
     if (t.closest('[data-officeclean]')) { officeClean(); return; }
+    var rc = t.closest('[data-reach]'); if (rc) { var a4 = JSON.parse(rc.dataset.reach); call('logOutreach', a4).then(function () { REACH = null; }).catch(function () {}); rc.textContent = 'Texted'; rc.classList.add('tp-ghost'); return; }   // the link itself opens the phone's messages
     var cl2 = t.closest('[data-cleaner]'); if (cl2) { openCleaner(cl2.dataset.cleaner); return; }
     var oc = t.closest('[data-okclash]'); if (oc) { okClash(oc.dataset.okclash); return; }
     if (t.closest('[data-applicantadd]')) { applicantForm(null); return; }
@@ -2362,7 +2383,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
   function refresh() {
     var b = $('#refreshBtn'); if (b.classList.contains('spin')) return;
     b.classList.add('spin'); $('#updated').innerHTML = '<span class="syncdot busy"></span><span>Getting the latest…</span>';
-    SPEND = null; CLIENTS = null; PLAN = null;
+    SPEND = null; CLIENTS = null; PLAN = null; REACH = null;
     load('refreshNow').then(function (d) { if (!d.note) TG.toast('Up to date'); })
       .catch(function (err) { $('#updated').innerHTML = '<span class="syncdot bad"></span><span>Refresh didn\'t finish: ' + esc((err && err.message) || 'unknown error') + '</span>'; })
       .then(function () { b.classList.remove('spin'); });

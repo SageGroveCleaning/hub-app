@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#F6F4EE">
+<title>How did we do? · Sage Grove Housekeeping</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Tenor+Sans&family=Allura&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#F6F4EE;--card:#FFFFFF;--ink:#23302A;--soft:#5E6B63;--line:#DDE3DA;--sage:#6F8F72;--deep:#3C5B47;--star:#C9A24B}
+*{box-sizing:border-box} html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:17px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;min-height:100vh;min-height:100dvh;display:flex;justify-content:center;padding:max(28px,env(safe-area-inset-top)) 18px max(28px,env(safe-area-inset-bottom));position:relative;overflow-x:hidden}
+.leaf{position:fixed;top:-30px;left:-40px;width:300px;opacity:.5;pointer-events:none}
+main{position:relative;width:100%;max-width:460px;align-self:center}
+h1{font:400 34px/1.15 "Tenor Sans",Georgia,serif;letter-spacing:.04em;text-transform:uppercase;margin:0 0 10px}
+p{margin:0 0 18px;color:var(--soft)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:22px 20px}
+label{display:block;font-weight:600;font-size:15px;margin:18px 0 6px}
+.stars{display:flex;gap:6px;margin:4px 0 2px}
+.stars button{flex:1;aspect-ratio:1;max-width:58px;border:1px solid var(--line);background:#fff;border-radius:14px;cursor:pointer;padding:0;display:grid;place-items:center}
+.stars svg{width:60%;height:60%;fill:none;stroke:#B9C2BA;stroke-width:1.6;stroke-linejoin:round}
+.stars button.on{border-color:var(--star);background:#FBF6E9} .stars button.on svg{fill:var(--star);stroke:var(--star)}
+.stars button:focus-visible,.btn:focus-visible,textarea:focus-visible,input:focus-visible{outline:3px solid var(--sage);outline-offset:2px}
+textarea,input[type=text]{width:100%;border:1px solid var(--line);border-radius:12px;padding:12px 13px;font:inherit;color:inherit;background:#fff} textarea{min-height:110px;resize:vertical}
+.check{display:flex;gap:10px;align-items:flex-start;font-weight:400;font-size:15px;color:var(--soft);cursor:pointer;margin-top:16px} .check input{width:22px;height:22px;flex:none;accent-color:var(--deep);margin-top:1px}
+.btn{display:block;width:100%;text-align:center;text-decoration:none;border:0;border-radius:14px;background:var(--deep);color:#fff;font-family:inherit;font-weight:600;font-size:17px;line-height:1;padding:16px;margin-top:22px;cursor:pointer;min-height:52px}
+.btn[disabled]{opacity:.6} .btn.ghost{background:transparent;color:var(--deep);border:1px solid var(--deep)}
+.err{color:#9B2C2C;background:#FBECEC;border-radius:10px;padding:10px 12px;font-size:15px;margin-top:14px}
+.skip{text-align:center;margin:18px 0 0;font-size:15px} .skip a{color:var(--deep)}
+.sign{font:400 30px/1.1 "Allura","Snell Roundhand",cursive;color:var(--soft);text-align:center;margin:26px 0 0}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:no-preference){.card{animation:up .4s both} @keyframes up{from{opacity:0;transform:translateY(8px)}}}
+</style>
+</head>
+<body>
+<svg class="leaf" viewBox="0 0 300 260" aria-hidden="true"><g fill="#E3E9DF"><path d="M20 240C40 120 120 40 250 10c-10 110-70 200-230 230z"/><path d="M0 170C10 90 60 40 140 20 135 95 95 150 0 170z" opacity=".7"/></g></svg>
+<main>
+  <section id="ask">
+    <h1>How did we do?</h1>
+    <p>Thank you for having Sage Grove Housekeeping in your home. Tell us how it went. It takes a minute.</p>
+    <form class="card" id="form" novalidate>
+      <label id="rateL" style="margin-top:0">Your clean</label>
+      <div class="stars" role="radiogroup" aria-labelledby="rateL" id="stars"></div>
+      <label for="words">Anything you'd like us to know?</label>
+      <textarea id="words" maxlength="2000" placeholder="What you loved, what we missed, anything at all"></textarea>
+      <label for="name">Your name</label>
+      <input type="text" id="name" maxlength="120" autocomplete="name" placeholder="Optional">
+      <label class="check"><input type="checkbox" id="share"><span>You may share my words on your website.</span></label>
+      <div class="err" id="err" role="alert" hidden></div>
+      <button class="btn" type="submit" id="send">Send</button>
+    </form>
+    <p class="skip">Rather leave a public review? <a id="g1" rel="noopener">Review us on Google</a></p>
+  </section>
+  <section id="done" hidden>
+    <h1>Thank you</h1>
+    <p>We read every word. If you have one more minute, a Google review helps a small business like ours more than anything.</p>
+    <div class="card"><a class="btn" id="g2" rel="noopener" style="margin-top:0">Leave a Google review</a></div>
+  </section>
+  <div class="sign">We love to clean, you'll love the results.</div>
+</main>
+<script>
+(function () {
+  'use strict';
+  var API = 'https://gshpvmuwjpgzmxjqiewp.supabase.co/rest/v1/rpc/submit_feedback', KEY = 'sb_publishable_fVMD-KLmh2KqUX6t446dCQ_-SAspNaR';
+  var GOOGLE = 'https://g.page/r/CYmfI-96X6kGEAI/review';
+  var $ = function (id) { return document.getElementById(id); }, rating = null;
+  var ref = (/[?&]r=([a-z0-9]{8,16})/.exec(location.search) || [])[1] || '';
+  $('g1').href = GOOGLE; $('g2').href = GOOGLE;
+  var star = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 17.100 6.600 20l1.100-6.100L3.200 9.600l6.100-.800z"/></svg>';
+  for (var i = 1; i <= 5; i++) { var b = document.createElement('button'); b.type = 'button'; b.setAttribute('role', 'radio'); b.setAttribute('aria-checked', 'false'); b.setAttribute('aria-label', i + (i === 1 ? ' star' : ' stars')); b.dataset.n = i; b.innerHTML = star; $('stars').appendChild(b); }
+  $('stars').addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) return; rating = +b.dataset.n; $('err').hidden = true;
+    [].forEach.call($('stars').children, function (x) { var on = +x.dataset.n <= rating; x.classList.toggle('on', on); x.setAttribute('aria-checked', String(+x.dataset.n === rating)); }); });
+  $('words').addEventListener('input', function () { $('err').hidden = true; });
+  $('form').addEventListener('submit', function (e) {
+    e.preventDefault(); var err = $('err'), words = $('words').value.trim();
+    if (!rating && !words) { err.hidden = false; err.textContent = 'Tap a star or write a few words first.'; return; }
+    err.hidden = true; $('send').disabled = true; $('send').textContent = 'Sending…';
+    fetch(API, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: KEY, Authorization: 'Bearer ' + KEY },
+      body: JSON.stringify({ p_ref: ref, p_rating: rating, p_comments: words, p_name: $('name').value.trim(), p_share: $('share').checked }) })
+      .then(function (r) { return r.ok ? null : r.json().then(function (j) { throw new Error((j && j.message) || ''); }, function () { throw new Error(''); }); })
+      .then(function () { $('ask').hidden = true; $('done').hidden = false; window.scrollTo(0, 0); })
+      .catch(function (x) { $('send').disabled = false; $('send').textContent = 'Send'; err.hidden = false; err.textContent = (x && x.message) || 'That didn\'t send. Check your connection and try again.'; });
+  });
+})();
+</script>
+</body>
+</html>
