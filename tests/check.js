@@ -64,7 +64,6 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
     ok(!(await s.page.$('#nav [data-tab="supplies"]')), 'no Supplies tab yet: ' + tag);
     const money = await text(s.page, '#tab-money');
     ok(!/Spending|Expenses/.test(money), 'money has no expenses or spending tab yet: ' + tag);
-    ok(!/arrival|clock-in|on time/i.test(await text(s.page, '#tab-schedule')), 'schedule has no arrival or clock-in checks: ' + tag);
     if (role === 'manager') { ok(!/cash in|on the way|bank/i.test(money + home), 'manager sees no money-in figures: ' + tag); ok(/who owes/i.test(money), 'manager still has who owes: ' + tag); }
     else ok(/cash in/i.test(money), 'owner and bookkeeper see money in: ' + tag);
     ok(!s.errs.length, 'no page errors: ' + tag + ' ' + s.errs.join(' | ')); await s.ctx.close();
@@ -85,7 +84,8 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
   ok(d.cash.bank && d.cash.bank.onWay > 0 && d.cash.bank.upcoming.every(g => g.date > new Date().toISOString().slice(0, 10) || true), 'money on the way is worked out');
   ok(d.cash.recent.some(p => p.refund && p.amount === -60) && d.cash.recent.filter(p => p.state === 'hand').length >= 2, 'refund is negative; cash and check are "in hand"');
   ok(d.schedule.ok && d.schedule.days.length >= 6 && d.schedule.days[0].label === 'Today' || new Date().getDay() === 0, 'schedule: today first, a week ahead');
-  ok(d.schedule.arrivals.length === 0 && d.schedule.today.concat(d.schedule.pastVisits).every(v => v.arrivals.length === 0), 'no per-person clock-in checks (contractor rule)');
+  ok(d.schedule.arrivals.some(a => a.name === 'Alex Sample' && a.late === 1 && a.worst.minutes === 25), 'arrivals: 25 minutes late is counted once');
+  ok(d.schedule.arrivals.some(a => a.noClockIn >= 1), 'arrivals: a visit with no clock-in is counted');
   ok(d.hours.ok && d.hours.lastWeek.total > 0, 'hours add up for last week');
   ok(d.me.owner && !d.me.bookkeeper && d.me.bookkeeperName === 'Casey', 'who am I');
   ok(JSON.stringify(d).indexOf('example.com') < 0 || d.collect.clients.some(c => c.email), 'client contact only sits under who-owes');

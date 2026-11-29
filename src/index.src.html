@@ -930,7 +930,7 @@ body.gated #app,body.gated>.nav{display:none}
       (s.ok ? '<div class="big">' + s.today.length + '<small>' + (s.today.length === 1 ? 'visit' : 'visits') + '</small></div><div class="heroSub">' + dots([done ? done + ' done' : '', lateToday ? lateToday + ' not marked done' : '', (s.weekCount || 0) + ' on the schedule this week']) + '</div>' +
         (s.today.length ? '<span class="bar"><i style="width:' + Math.round(done / s.today.length * 100) + '%"></i></span>' : '')
         : '<div class="heroSub">The schedule couldn\'t load from Jobber. ' + esc(s.error || 'Try the refresh button.') + '</div>') + '</div>';
-    var html = hero + TG.seg('schedule', [['visits', 'Visits'], ['hours', 'Hours']], v);
+    var html = hero + TG.seg('schedule', [['visits', 'Visits'], ['arrivals', 'Arrivals'], ['hours', 'Hours']], v);
     if (v === 'visits') {
       if (!s.ok) html += '<div class="glass">' + empty('The schedule couldn\'t load from Jobber. ' + (s.error || 'Try the refresh button.')) + '</div>';
       else {

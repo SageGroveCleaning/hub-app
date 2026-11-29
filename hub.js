@@ -7,9 +7,9 @@
     url: 'https://gshpvmuwjpgzmxjqiewp.supabase.co',
     key: 'sb_publishable_fVMD-KLmh2KqUX6t446dCQ_-SAspNaR',
     tz: 'America/New_York',
-    version: '2026.11.28.1',
+    version: '2026.11.28.2',
     graceMin: 10,
-    showArrivals: false, // clock-in checks per person stay off: cleaners are independent contractors
+    showArrivals: true,  // first clock-in against the visit's start time. Information for the office, not a score sent to anyone.
   };
   var sb = window.HUBFAKE || window.supabase.createClient(CFG.url, CFG.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: 'sg-hub-auth' } });
   var DAY = 864e5;
