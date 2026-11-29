@@ -1,4 +1,9 @@
 /* A stand-in for the database, for checking the page with made-up data. Never used on the live page. */
+window.HUBPUSHDEV = (function () { var sub = null, perm = 'default';
+  return { supported: function () { return !window.FAKE_NOPUSH; }, permission: function () { return perm; }, ask: function () { perm = window.FAKE_PUSHDENY ? 'denied' : 'granted'; return Promise.resolve(perm); },
+    current: function () { return Promise.resolve(sub); },
+    subscribe: function (key) { window.FAKE_PUSHKEY = key; var j = { endpoint: 'https://push.example.com/device-1', keys: { p256dh: new Array(61).join('p'), auth: new Array(21).join('a') } };
+      sub = { endpoint: j.endpoint, toJSON: function () { return j; }, unsubscribe: function () { sub = null; return Promise.resolve(true); } }; return Promise.resolve(sub); } }; })();
 window.HUBFAKE = (function () {
   var now = Date.now(), DAY = 864e5, H = 36e5;
   var at = function (days, hour) { var d = new Date(now + days * DAY); d.setHours(hour == null ? 10 : hour, 0, 0, 0); return d.toISOString(); };
@@ -53,7 +58,7 @@ window.HUBFAKE = (function () {
         add('out', d + '12', 'TRANSFER TO SAVINGS', 1500, 'Owner pay & transfers', 'Owner transfer', 'Owner', 'Owner');
         add('out', d + '15', 'CASH APP*SAM M 0' + m, 1000, 'Cleaner pay', 'Cash App payments'); add('out', d + '15', 'CASH APP*SAM M 1' + m, 1000, 'Cleaner pay', 'Cash App payments'); });
       add('out', '2026-10-20', 'MYSTERY VENDOR 123', 62.54, 'Unknown', 'Unknown charge', '', 'Ask the owner'); add('in', '2026-09-08', 'TRANSFER FROM SAVINGS', 300, 'Owner money in', 'Owner transfer in'); return out; })(),
-    bank_rules: [], person_prefs: [], settings: [{ key: 'chat_url', value: 'https://chat.example.com/room/made-up' }],
+    bank_rules: [], person_prefs: [], push_subs: [], settings: [{ key: 'chat_url', value: 'https://chat.example.com/room/made-up' }],
     todo_notes: [{ id: 'n1', todo_id: 'F1', body: 'Posted on Indeed.', by: 'c', at: at(-1) }],
   };
   var myId = function () { return role === 'owner' ? 'a' : role === 'bookkeeper' ? 'b' : role === 'manager' ? 'c' : null; };
@@ -109,10 +114,13 @@ window.HUBFAKE = (function () {
       var sees = function (x) { return x && (x.owner_role ? (money() || x.owner_role === role) : (x.assignees.indexOf(myId()) >= 0 || x.created_by === myId())); };
       if (t === 'todos') rows = rows.filter(sees);
       if (t === 'todo_done' || t === 'todo_notes') rows = rows.filter(function (x) { return sees(DB.todos.filter(function (y) { return y.id === x.todo_id; })[0]); });
-      if (t === 'person_prefs') rows = rows.filter(function (x) { return x.person_id === myId(); });
+      if (t === 'person_prefs' || t === 'push_subs') rows = rows.filter(function (x) { return x.person_id === myId(); });
       var q = new Q(rows); q.table = t; return q;
     },
-    rpc: function (name) {
+    rpc: function (name, a) {
+      if (name === 'push_subscribe') { DB.push_subs = DB.push_subs.filter(function (x) { return x.endpoint !== a.p_endpoint; }); DB.push_subs.push({ endpoint: a.p_endpoint, person_id: myId(), label: a.p_label }); return ok(null); }
+      if (name === 'push_unsubscribe') { DB.push_subs = DB.push_subs.filter(function (x) { return x.endpoint !== a.p_endpoint; }); return ok(null); }
+      if (name === 'push_mark_current') { window.FAKE_MARKED = (window.FAKE_MARKED || 0) + 1; return ok(2); }
       if (name === 'whoami') return ok(role ? [{ id: myId(), name: role === 'manager' ? 'Riley' : role === 'owner' ? 'Morgan' : 'Casey', role: role }] : []);
       if (name === 'team_names') return ok(role ? [{ id: 'a', name: 'Morgan', role: 'owner' }, { id: 'b', name: 'Casey', role: 'bookkeeper' }, { id: 'c', name: 'Riley', role: 'manager' }] : []);
       if (name === 'hub_cash_months') { var out = [], d = new Date(); for (var i = 11; i >= 0; i--) { var m = new Date(d.getFullYear(), d.getMonth() - i, 15); out.push({ month: m.getFullYear() + '-' + ('0' + (m.getMonth() + 1)).slice(-2), total: staff() ? 9000 + ((i * 1371) % 4200) : 0 }); } return ok(out); }
@@ -126,6 +134,7 @@ window.HUBFAKE = (function () {
     },
     /* The assistant, faked: a question with "add" in it comes back as a suggested to-do; anything else gets a short answer. */
     functions: { invoke: function (name, o) {
+      if (name === 'push') { if (o.body.action === 'key') return ok({ publicKey: 'BFakePublicKey' }); window.FAKE_TESTS = (window.FAKE_TESTS || 0) + 1; return ok({ devices: DB.push_subs.length, ok: DB.push_subs.length, gone: 0, failed: 0 }); }
       window.FAKE_ASKED = (window.FAKE_ASKED || 0) + 1;
       var m = o.body.messages, last = m[m.length - 1], text = typeof last.content === 'string' ? last.content : '';
       if (!staff()) return Promise.resolve({ data: null, error: { context: { json: function () { return Promise.resolve({ error: 'The assistant is for the office team.' }); } } } });

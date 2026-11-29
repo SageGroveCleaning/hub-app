@@ -501,6 +501,12 @@ body.gated #app,body.gated>.nav{display:none}
 .gcode{font-size:24px;letter-spacing:.3em;text-align:center;font-variant-numeric:tabular-nums}
 .gatelinks{display:flex;justify-content:space-between;gap:12px;margin-top:14px}
 .gatelinks button{background:none;border:0;padding:8px 2px;color:var(--tp-ink2);font:inherit;font-size:14px;text-decoration:underline;cursor:pointer}
+.tp-sheet .tp-sx{max-height:92dvh}
+.tp-sheet .tp-sx.tall{height:94vh;height:94dvh;max-height:none;display:flex;flex-direction:column}
+.tp-sx.tall>*{flex:none} .tp-sx.tall>.chatlog{flex:1 1 auto;min-height:0;max-height:none}
+button.updbar{border:0;font:inherit;text-align:left;cursor:pointer}
+.pushbox{border:1px solid var(--tp-line);border-radius:14px;padding:12px 14px;background:var(--tp-card2)}
+.pushbox p{margin:0 0 10px;font-size:14px;line-height:1.45;color:var(--tp-ink2)} .pushbox .acts{margin-top:10px}
 a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none} a.tp-hbtn[hidden]{display:none}
 #bellBtn{position:relative}
 .hbadge{position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:#E5484D;color:#fff;font:700 11px/18px var(--tp-font);text-align:center}
@@ -621,10 +627,10 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       if (actLabel) { var b = document.createElement('button'); b.type = 'button'; b.textContent = actLabel; b.onclick = function () { t.remove(); act(); }; t.appendChild(b); }
       document.body.appendChild(t); setTimeout(function () { t.remove(); }, actLabel ? 7000 : 3000);
     },
-    sheet: function (html, onClose) {
+    sheet: function (html, onClose, cls) {
       TG.closeSheet(); TG._last = document.activeElement; TG._onClose = onClose || null;
       var s = document.createElement('div'); s.className = 'tp-sheet'; s.id = 'sheet';
-      s.innerHTML = '<div class="tp-sx" role="dialog" aria-modal="true" tabindex="-1">' + html + '</div>';
+      s.innerHTML = '<div class="tp-sx' + (cls ? ' ' + cls : '') + '" role="dialog" aria-modal="true" tabindex="-1">' + html + '</div>';
       s.addEventListener('click', function (e) { if (e.target === s || e.target.closest('[data-close]')) TG.closeSheet(); });
       document.body.appendChild(s); $('.tp-sx', s).focus();
     },
@@ -1025,7 +1031,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       (chatBusy ? '<div class="cb ai wait"><span class="tp-mk tp-sm"></span><span>Looking that up…</span></div>' : '') +
       (chatErr ? '<div class="tp-err" role="alert">' + esc(chatErr) + ' <button type="button" class="linkbtn" id="chatRetry">Try again</button></div>' : '') + '</div>' +
       '<form id="chatForm"><label class="tp-label" for="chatText" style="position:absolute;left:-9999px">Your question</label><textarea class="tp-input" id="chatText" rows="2" maxlength="2000" placeholder="Ask a question">' + esc(chatDraft) + '</textarea>' +
-      '<div class="acts"><button type="submit" class="tp-btn" id="chatSend"' + (chatBusy ? ' disabled' : '') + '>Send</button>' + (chat.length ? '<button type="button" class="tp-btn tp-ghost" id="chatNew">New chat</button>' : '') + '</div></form>', function () { chatOpen = false; });
+      '<div class="acts"><button type="submit" class="tp-btn" id="chatSend"' + (chatBusy ? ' disabled' : '') + '>Send</button>' + (chat.length ? '<button type="button" class="tp-btn tp-ghost" id="chatNew">New chat</button>' : '') + '</div></form>', function () { chatOpen = false; }, 'tall');
     chatOpen = true;
     var log = $('#chatLog'); log.scrollTop = log.scrollHeight;
     $('#chatForm').addEventListener('submit', function (e) { e.preventDefault(); var v = $('#chatText').value.trim(); if (v && !chatBusy) { $('#chatText').value = ''; chatDraft = ''; chatSend(v); } });
@@ -2019,12 +2025,52 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       '<label class="tp-label">Look</label>' + TG.seg('theme', [['light', 'Light'], ['dark', 'Dark']], cur) +
       '<label class="tp-row" style="padding:10px 0;cursor:pointer"><input type="checkbox" class="tick" id="compactTick"' + (document.body.classList.contains('compact') ? ' checked' : '') + '>' +
       '<span class="tp-t"><b>Compact home</b><span>Hides the email briefing, new inquiries and hiring cards on Home. They stay on their own tabs.</span></span></label>' +
+      '<label class="tp-label">Phone notifications</label><div class="pushbox" id="pushBox"><p style="margin:0">Checking this device…</p></div>' +
       '<div class="acts"><button type="button" class="tp-btn tp-ghost" data-close id="setRefresh">' + TP.svg('refresh') + 'Get the latest</button><button type="button" class="tp-btn" data-close>Done</button></div>' +
+      '<div class="acts"><button type="button" class="tp-btn tp-ghost tp-block" id="setUpdate">Check for updates</button></div>' +
+      '<p class="muted small" style="margin:8px 0 0;text-align:center">Version ' + esc(PAGE_VERSION) + '</p>' +
       '<div class="acts"><button type="button" class="tp-btn tp-ghost tp-block" id="setSignOut">Sign out</button></div>');
     $('#setSignOut').addEventListener('click', function () { if (window.HUBAUTH) window.HUBAUTH.signOut(); });
     $('#compactTick').onchange = function () { setCompact(this.checked); };
     $('#setRefresh').addEventListener('click', function () { setTimeout(refresh, 0); });
+    $('#setUpdate').addEventListener('click', function () {
+      var b = this; b.disabled = true; b.textContent = 'Checking…';
+      checkUpdate().then(function (v) { if (v) { TG.closeSheet(); TG.toast('Version ' + v + ' is ready. Tap the bar at the top to load it.'); } else if (b.isConnected) { b.disabled = false; b.textContent = 'You\'re on the latest version'; } })
+        .catch(function () { if (b.isConnected) { b.disabled = false; b.textContent = 'Couldn\'t check. Tap to try again'; } });
+    });
+    call('getPush', []).then(function (j) { drawPush(JSON.parse(j)); }).catch(function () { drawPush({ supported: false, kinds: [] }); });
   }
+  /* Phone notifications, inside Settings. Each device is switched on by itself; the ticks are the person's and follow them. */
+  function drawPush(st, err) {
+    var box = $('#pushBox'); if (!box) return;
+    var e = err ? '<div class="tp-err" role="alert" style="margin:0 0 10px">' + esc(err) + '</div>' : '';
+    if (!st.supported) box.innerHTML = e + '<p style="margin:0">' + (st.apple ? 'On an iPhone or iPad, add the hub to your Home Screen first: tap Share, then Add to Home Screen. Open the hub from that icon and the switch shows up here.' : 'This browser can\'t show notifications. Try Chrome, Edge or Safari.') + '</p>';
+    else if (st.blocked) box.innerHTML = e + '<p style="margin:0">Notifications are blocked for the hub on this device. Allow them in the device\'s settings for this app or site, then come back here.</p>';
+    else if (!st.on) box.innerHTML = e + '<p>Off on this device. Each phone or computer is switched on by itself.</p><button type="button" class="tp-btn tp-block" id="pushOn">Turn on for this device</button>';
+    else box.innerHTML = e + '<p>On for this device. Tick what you want sent to your devices. Quiet from 9 PM to 7 AM.</p>' +
+      st.kinds.map(function (k) { return '<label class="tp-row" style="padding:8px 0;cursor:pointer"><input type="checkbox" class="tick" data-pushkind="' + esc(k.kind) + '"' + (k.on ? ' checked' : '') + '><span class="tp-t"><b>' + esc(k.label) + '</b></span></label>'; }).join('') +
+      '<div class="acts"><button type="button" class="tp-btn tp-sm tp-ghost" id="pushTest">Send a test</button><button type="button" class="tp-btn tp-sm tp-ghost" id="pushOff">Turn off on this device</button></div>';
+    var busy = function (b) { b.disabled = true; b.innerHTML = '<span class="tp-mk tp-sm"></span>'; };
+    var run = function (fn, args, b) { if (b) busy(b); return call(fn, args || []).then(function (j) { drawPush(JSON.parse(j)); }).catch(function (x) { drawPush(st, (x && x.message) || 'That didn\'t work. Try again.'); }); };
+    if ($('#pushOn')) $('#pushOn').addEventListener('click', function () { run('pushOn', [], this).then(function () { if ($('#pushTest')) TG.toast('Notifications are on. A test is on its way.'); }); });
+    if ($('#pushOff')) $('#pushOff').addEventListener('click', function () { run('pushOff', [], this); });
+    if ($('#pushTest')) $('#pushTest').addEventListener('click', function () { var b = this; busy(b);
+      call('pushTest', []).then(function (j) { var r = JSON.parse(j); TG.toast(r.ok ? 'Test sent to ' + plural(r.ok, 'device') : 'The test didn\'t reach a device. Turn it off and on again here.'); }).catch(function (x) { TG.toast((x && x.message) || 'The test didn\'t send.'); }).then(function () { if (b.isConnected) { b.disabled = false; b.textContent = 'Send a test'; } }); });
+    $$('#pushBox [data-pushkind]').forEach(function (c) { c.addEventListener('change', function () { c.disabled = true; run('setPush', [c.dataset.pushkind, c.checked]); }); });
+  }
+  /* Is a newer version of the hub out? Looks at a tiny file that changes with every release. */
+  var lastUpdateCheck = 0;
+  function checkUpdate() {
+    lastUpdateCheck = Date.now();
+    return fetch('version.json?t=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
+      if (!j || !j.version || PAGE_VERSION.indexOf('__') >= 0 || j.version === PAGE_VERSION) return '';
+      if (!$('.updbar')) { var a = document.createElement('button'); a.type = 'button'; a.className = 'updbar';
+        a.innerHTML = '<span><b>The hub was updated.</b> Tap to load version ' + esc(j.version) + '.</span><i>Reload</i>';
+        a.onclick = function () { location.replace(location.pathname + '?v=' + encodeURIComponent(j.version)); }; document.body.appendChild(a); }
+      return j.version;
+    });
+  }
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && Date.now() - lastUpdateCheck > 10 * 60000) checkUpdate().catch(function () {}); });
   function refresh() {
     var b = $('#refreshBtn'); if (b.classList.contains('spin')) return;
     b.classList.add('spin'); $('#updated').innerHTML = '<span class="syncdot busy"></span><span>Getting the latest…</span>';
@@ -2109,7 +2155,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
   /* ---------- start ---------- */
   function start() {
     $('#loading').innerHTML = '<div class="glass tp-overlap">' + TP.loading('Loading the hub…') + '</div>';
-    load('getHubData').then(function (d) { if (d.version && d.built !== d.version) refresh(); }).catch(function (err) {
+    load('getHubData').then(function (d) { if (d.version && d.built !== d.version) refresh(); checkUpdate().catch(function () {}); }).catch(function (err) {
       $('#loading').innerHTML = '<div class="glass tp-overlap">' + empty('The hub didn\'t load: ' + ((err && err.message) || err), '<div><button type="button" class="tp-btn" data-retry>Try again</button></div>') + '</div>';
       $('#updated').innerHTML = '<span class="syncdot bad"></span><span>Not loaded</span>';
     });

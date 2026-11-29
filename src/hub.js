@@ -195,7 +195,7 @@
       ask(sb.from('todos').select('*').eq('active', true).order('sort').limit(500), 'To-dos'),
       ask(sb.from('todo_done').select('todo_id,period,done,done_at,done_by').in('period', todoPeriods(now)).limit(2000), 'To-dos'),
       ask(sb.from('todo_notes').select('id,todo_id,by,at').order('at', { ascending: false }).limit(5000), 'To-do notes'),
-      ask(sb.from('person_prefs').select('notify,seen').limit(1), 'Your settings'),
+      ask(sb.from('person_prefs').select('notify,seen,push').limit(1), 'Your settings'),
       ask(sb.from('settings').select('key,value').in('key', ['chat_url']), 'Settings'),
     ]).then(function (r) {
       var me = r[0][0], team = r[1], months = r[2], pay = r[3], open = r[4], paidBal = r[5], jobs = r[6], reqs = r[7], quotes = r[8], leads = r[9], visits = r[10], entries = r[11], sync = r[12];
@@ -252,7 +252,7 @@
         };
         var td = todosSection(r[16], r[17], r[18], me, team, now);
         D.todos = td.mine; D.plan = td.plan;
-        PREFS = r[19][0] || { notify: {}, seen: [] };
+        PREFS = r[19][0] || { notify: {}, seen: [], push: {} };
         r[20].forEach(function (x) { if (x.key === 'chat_url' && /^https:\/\//.test(String(x.value))) D.chatUrl = String(x.value); });
         D.notices = noticesSection(D, td.all, r[18], me, team, now);
         return D;
@@ -393,7 +393,7 @@
   }
 
   /* ---------- notices: what the bell shows. Each person picks which kinds they want. ---------- */
-  var PREFS = { notify: {}, seen: [] };
+  var PREFS = { notify: {}, seen: [], push: {} };
   var NOTICE_KINDS = [['todo_new', 'To-dos given to you'], ['todo_note', 'Notes on your to-dos'], ['todo_due', 'To-dos due or late'], ['pastdue', 'Invoices past due'], ['notdone', 'Visits not marked done'],
     ['drafts', 'Draft invoices waiting'], ['unbilled', 'Finished work not invoiced'], ['inquiry', 'New requests'], ['supplies', 'Supplies to order'], ['sync', 'Jobber copy stopped']];
   function noticesSection(D, todos, notes, me, team, now) {
@@ -420,8 +420,8 @@
     return { items: items, unseen: items.filter(function (n) { return !n.seen; }).length, kinds: NOTICE_KINDS.map(function (k) { return { kind: k[0], label: k[1], on: off[k[0]] !== false }; }) };
   }
   function savePrefs(patch) {
-    var row = Object.assign({ person_id: ME && ME.id, notify: PREFS.notify || {}, seen: PREFS.seen || [] }, patch);
-    return sb.from('person_prefs').upsert(row, { onConflict: 'person_id' }).select('person_id').then(function (r) { saved(r); PREFS = { notify: row.notify, seen: row.seen }; });
+    var row = Object.assign({ person_id: ME && ME.id, notify: PREFS.notify || {}, seen: PREFS.seen || [], push: PREFS.push || {} }, patch);
+    return sb.from('person_prefs').upsert(row, { onConflict: 'person_id' }).select('person_id').then(function (r) { saved(r); PREFS = { notify: row.notify, seen: row.seen, push: row.push }; });
   }
   var NOTICE = {
     setNotify: function (kind, on) {
@@ -711,15 +711,68 @@
     return (names || []).map(function (n) { var k = String(n).trim().toLowerCase(), hit = staff.filter(function (p) { return p.name.toLowerCase() === k || p.name.toLowerCase().split(' ')[0] === k; })[0];
       if (!hit) throw new Error('Nobody on the team is called ' + n + '.'); return hit.id; });
   }
-  var ASSIST = {
-    askAssistant: function (messages) {
-      return sb.functions.invoke('assistant', { body: { messages: messages } }).then(function (r) {
-        if (!r.error) return JSON.stringify(r.data || {});
-        var res = r.error.context, plain = 'The assistant didn\'t answer. Check your connection and try again.';
-        if (res && typeof res.json === 'function') return res.json().then(function (j) { throw new Error((j && j.error) || plain); }, function () { throw new Error(plain); });
-        throw new Error(plain);
-      });
+  /* Call one of the hub's server functions as the signed-in person. A refusal comes back in plain words. */
+  function server(name, body, plain) {
+    return sb.functions.invoke(name, { body: body }).then(function (r) {
+      if (!r.error) return r.data || {};
+      var res = r.error.context; plain = plain || 'That didn\'t go through. Check your connection and try again.';
+      if (res && typeof res.json === 'function') return res.json().then(function (j) { throw new Error((j && j.error) || plain); }, function () { throw new Error(plain); });
+      throw new Error(plain);
+    });
+  }
+
+  /* ---------- phone notifications. Each device is switched on separately; the kinds are the person's choice and follow them to every device. ---------- */
+  function b64bytes(s) { s = String(s).replace(/-/g, '+').replace(/_/g, '/'); var raw = atob(s + '==='.slice((s.length + 3) % 4)), out = new Uint8Array(raw.length); for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i); return out; }
+  var PUSHDEV = window.HUBPUSHDEV || {
+    supported: function () { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; },
+    permission: function () { return Notification.permission; },
+    ask: function () { return Notification.requestPermission(); },
+    reg: function () { return navigator.serviceWorker.register('sw.js').then(function () { return navigator.serviceWorker.ready; }); },
+    current: function () { return PUSHDEV.reg().then(function (r) { return r.pushManager.getSubscription(); }); },
+    subscribe: function (key) { return PUSHDEV.reg().then(function (r) { return r.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64bytes(key) }); }); },
+  };
+  var PUSH_FIRST = { todo_new: true, todo_note: true, todo_due: true, inquiry: true };   // what's on the first time someone switches notifications on
+  function deviceLabel() { var u = navigator.userAgent || ''; return (/iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Android/.test(u) ? 'Android' : /Mac/.test(u) ? 'Mac' : /Windows/.test(u) ? 'Windows PC' : 'Device') + (/Edg\//.test(u) ? ', Edge' : /Chrome\//.test(u) ? ', Chrome' : /Firefox\//.test(u) ? ', Firefox' : /Safari\//.test(u) ? ', Safari' : ''); }
+  function pushState() {
+    var kinds = NOTICE_KINDS.map(function (k) { return { kind: k[0], label: k[1], on: !!(PREFS.push || {})[k[0]] }; });
+    if (!PUSHDEV.supported()) return Promise.resolve({ supported: false, apple: /iPhone|iPad|iPod/.test(navigator.userAgent || ''), on: false, kinds: kinds });
+    return PUSHDEV.current().then(function (sub) {
+      if (!sub || PUSHDEV.permission() !== 'granted') return { supported: true, on: false, blocked: PUSHDEV.permission() === 'denied', kinds: kinds };
+      return sb.from('push_subs').select('endpoint').eq('endpoint', sub.endpoint).limit(1).then(function (r) { return { supported: true, on: !!(r.data && r.data.length), blocked: false, kinds: kinds }; });
+    }).catch(function () { return { supported: true, on: false, blocked: false, kinds: kinds }; });
+  }
+  var PUSH = {
+    getPush: function () { return pushState().then(JSON.stringify); },
+    pushOn: function () {
+      if (!PUSHDEV.supported()) throw new Error('This browser can\'t show notifications.');
+      var asked = PUSHDEV.ask();   // first thing, while the tap still counts
+      return Promise.resolve(asked).then(function (p) {
+        if (p !== 'granted') throw new Error('Notifications are blocked for the hub on this device. Allow them in the device\'s settings, then try again.');
+        return server('push', { action: 'key' }, 'Notifications couldn\'t be set up just now. Try again.');
+      }).then(function (d) {
+        return PUSHDEV.subscribe(d.publicKey).catch(function () {   // a sign-up left over from another key: drop it and sign up again
+          return PUSHDEV.current().then(function (old) { return old ? old.unsubscribe() : null; }).then(function () { return PUSHDEV.subscribe(d.publicKey); });
+        });
+      }).then(function (sub) { var j = sub.toJSON(); return sb.rpc('push_subscribe', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth, p_label: deviceLabel() }); })
+        .then(function (r) { saved(r); return Object.keys(PREFS.push || {}).length ? null : savePrefs({ push: PUSH_FIRST }); })
+        .then(function () { return sb.rpc('push_mark_current'); })
+        .then(function () { return server('push', { action: 'test' }).catch(function () {}); })
+        .then(pushState).then(JSON.stringify);
     },
+    pushOff: function () {
+      return PUSHDEV.current().then(function (sub) { if (!sub) return null; return sb.rpc('push_unsubscribe', { p_endpoint: sub.endpoint }).then(function () { return sub.unsubscribe(); }); }).then(pushState).then(JSON.stringify);
+    },
+    setPush: function (kind, on) {
+      if (!NOTICE_KINDS.some(function (k) { return k[0] === kind; })) throw new Error('Unknown kind of notice.');
+      var n = Object.assign({}, PREFS.push || {}); if (on) n[kind] = true; else delete n[kind];
+      if (!Object.keys(n).length) n.none = true;   // "nothing ticked" is a choice, not "never set up"
+      return savePrefs({ push: n }).then(function () { return sb.rpc('push_mark_current'); }).then(pushState).then(JSON.stringify);
+    },
+    pushTest: function () { return server('push', { action: 'test' }, 'The test didn\'t send. Try again.').then(JSON.stringify); },
+  };
+
+  var ASSIST = {
+    askAssistant: function (messages) { return server('assistant', { messages: messages }, 'The assistant didn\'t answer. Check your connection and try again.').then(JSON.stringify); },
     runAssistantChange: function (name, a) {
       a = a || {}; var ok = function () { return '{"ok":true}'; };
       if (name === 'add_todo') return TODO.saveTodo({ title: a.title, detail: a.detail, people: who(a.people), cadence: a.repeats, due: a.due }).then(ok);
@@ -744,7 +797,7 @@
       if (/JWT|token|401|not authenticated/i.test(String(e && e.message))) { gate('email'); }
       throw e;
     });
-    var doer = SUPPLY[fn] || TODO[fn] || SPEND[fn] || CLIENT[fn] || NOTICE[fn] || ASSIST[fn];
+    var doer = SUPPLY[fn] || TODO[fn] || SPEND[fn] || CLIENT[fn] || NOTICE[fn] || ASSIST[fn] || PUSH[fn];
     if (doer) { try { return Promise.resolve(doer.apply(null, arguments[1] || [])); } catch (e) { return Promise.reject(e); } }
     return Promise.reject(new Error((LATER[fn] || 'That') + ' hasn\'t moved to the new hub yet. Use the old hub for it for now.'));
   };
@@ -797,7 +850,11 @@
     });
   }
   function enter() { gate(null); if (ready) ready(); }
-  function signOut() { sb.auth.signOut().then(function () { try { sessionStorage.clear(); } catch (e) {} location.reload(); }); }
+  function signOut() {
+    // This device stops getting the person's notifications when they sign out of it.
+    var drop = PUSHDEV.supported() ? PUSHDEV.current().then(function (sub) { return sub ? sb.rpc('push_unsubscribe', { p_endpoint: sub.endpoint }).then(function () { return sub.unsubscribe(); }) : null; }).catch(function () {}) : Promise.resolve();
+    Promise.race([drop, new Promise(function (r) { setTimeout(r, 2500); })]).then(function () { return sb.auth.signOut(); }).then(function () { try { sessionStorage.clear(); } catch (e) {} location.reload(); });
+  }
   window.HUBAUTH = {
     onReady: function (fn) {
       ready = fn; gate('wait');

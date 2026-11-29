@@ -176,6 +176,36 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
   ok(/Result: The person tapped Skip/.test(await text(s.page, '#chatLog')), 'Skip changes nothing and tells the assistant');
   await s.page.screenshot({ path: path.join(shots, 'assistant.png') }); await noSideScroll(s.page, 'assistant sheet');
   ok(!s.errs.length, 'no page errors with the top bar, bell and assistant: ' + s.errs.join(' | ')); await s.ctx.close();
+  // phone notifications and check-for-updates, inside Settings
+  s = await open({ role: 'manager' });
+  await s.page.click('#menuBtn'); await s.page.waitForTimeout(300);
+  ok(/Off on this device/.test(await text(s.page, '#pushBox')) && await s.page.isVisible('#pushOn'), 'Settings: notifications start off, with a button to turn them on for this device');
+  ok(await s.page.isVisible('#setUpdate') && /Version \d{4}\.\d+\.\d+\.\d+/.test(await text(s.page, '#sheet')), 'Settings: Check for updates button and the version number');
+  await s.page.click('#pushOn'); await s.page.waitForTimeout(500);
+  let pst = await s.page.evaluate(() => window.HUBCALL('getPush', []).then(JSON.parse));
+  ok(pst.on && pst.kinds.filter(k => k.on).map(k => k.kind).join() === 'todo_new,todo_note,todo_due,inquiry', 'turning on signs this device up and starts with to-dos and new requests ticked');
+  ok(await s.page.evaluate(() => window.FAKE_PUSHKEY) === 'BFakePublicKey' && await s.page.evaluate(() => window.FAKE_MARKED) >= 1 && await s.page.evaluate(() => window.FAKE_TESTS) === 1, 'it uses the server\'s key, marks what is already there as seen, and sends a test');
+  ok(/On for this device/.test(await text(s.page, '#pushBox')) && (await s.page.$$('#pushBox [data-pushkind]')).length === 10, 'Settings then lists every kind with a tick box');
+  await s.page.screenshot({ path: path.join(shots, 'settings-push.png') });
+  await s.page.click('#pushBox [data-pushkind="pastdue"]'); await s.page.waitForTimeout(400);
+  pst = await s.page.evaluate(() => window.HUBCALL('getPush', []).then(JSON.parse)); ok(pst.kinds.find(k => k.kind === 'pastdue').on && await s.page.$eval('#pushBox [data-pushkind="pastdue"]', e => e.checked), 'ticking a kind saves it');
+  for (const k of ['pastdue', 'todo_new', 'todo_note', 'todo_due', 'inquiry']) { await s.page.click(`#pushBox [data-pushkind="${k}"]`); await s.page.waitForTimeout(250); }
+  pst = await s.page.evaluate(() => window.HUBCALL('getPush', []).then(JSON.parse)); ok(pst.on && !pst.kinds.some(k => k.on), 'unticking everything stays unticked (it does not snap back to the starting set)');
+  await s.page.click('#pushTest'); await s.page.waitForTimeout(300); ok(await s.page.evaluate(() => window.FAKE_TESTS) === 2, 'Send a test asks the server for a test');
+  await s.page.click('#pushOff'); await s.page.waitForTimeout(400); ok(/Off on this device/.test(await text(s.page, '#pushBox')), 'Turn off signs this device out of notifications');
+  await s.page.click('#setUpdate'); await s.page.waitForTimeout(400); ok(/latest version/.test(await text(s.page, '#setUpdate')) && !(await s.page.$('.updbar')), 'Check for updates says so when there is nothing newer');
+  await s.page.route('**/version.json*', r => r.fulfill({ contentType: 'application/json', body: '{"version":"2099.1.1.1"}' }));
+  await s.page.click('#setUpdate'); await s.page.waitForTimeout(400); ok(/2099\.1\.1\.1/.test(await text(s.page, '.updbar')) && !(await s.page.$('#sheet')), 'and shows a bar to load the new version when there is one');
+  ok(!s.errs.length, 'no page errors in Settings: ' + s.errs.join(' | ')); await s.ctx.close();
+  s = await open({ role: 'owner' }); await s.page.evaluate(() => { window.FAKE_NOPUSH = true; }); await s.page.click('#menuBtn'); await s.page.waitForTimeout(300);
+  ok(/can.t show notifications|Home Screen/.test(await text(s.page, '#pushBox')), 'a browser that can\'t do notifications says so'); await s.ctx.close();
+  // the assistant sheet fills the screen; wider screens (tablet, fold-out phone, laptop) don't scroll sideways
+  for (const w of [600, 820, 1280]) { s = await open({ role: 'owner', w }); await noSideScroll(s.page, 'home at ' + w);
+    for (const tab of ['schedule', 'money', 'clients', 'supplies', 'more']) { await s.page.click(`${w >= 900 ? '#toptabs' : '#nav'} [data-tab="${tab}"]`).catch(() => s.page.click(`[data-tab="${tab}"]`)); await s.page.waitForTimeout(150); await noSideScroll(s.page, tab + ' at ' + w); }
+    await s.page.click('#askBtn'); await s.page.waitForTimeout(250);
+    const box = await s.page.$eval('#sheet .tp-sx', e => { const r = e.getBoundingClientRect(); return { top: r.top, h: r.height, vh: innerHeight, right: r.right, vw: innerWidth }; });
+    ok(box.h >= box.vh * 0.9 && box.right <= box.vw + 1, 'assistant sheet fills the screen height at ' + w); await s.page.screenshot({ path: path.join(shots, `assistant-${w}.png`) });
+    ok(!s.errs.length, 'no page errors at ' + w + ': ' + s.errs.join(' | ')); await s.ctx.close(); }
   s = await open({ role: 'owner', w: 340 }); ok(await s.page.isVisible('#bellBtn') && await s.page.isVisible('#askBtn') && await s.page.isVisible('#chatBtn') && await s.page.isVisible('#menuBtn'), 'all four top buttons fit at 340 wide'); await noSideScroll(s.page, 'top bar 340');
   await s.page.screenshot({ path: path.join(shots, 'topbar-340.png'), clip: { x: 0, y: 0, width: 340, height: 200 } }); await s.ctx.close();
 
