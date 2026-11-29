@@ -470,6 +470,22 @@ body.compact .hide-compact{display:none}
   .toast{bottom:28px}
   .seg{max-width:560px}
 }
+/* ---- to-do notes ---- */
+.rowwrap>.rowacts{position:absolute;right:10px;top:50%;margin-top:-20px;z-index:2;display:flex;gap:6px;align-items:center}
+.rowwrap.one>.tp-row{padding-right:62px}
+.rowwrap.two>.tp-row{padding-right:138px}
+.notebtn{position:relative;width:40px;height:40px;flex:none;border-radius:12px;border:1px solid var(--tp-line);background:var(--tp-card2);color:var(--tp-ink2);display:grid;place-items:center;cursor:pointer;padding:0}
+.notebtn svg{width:19px;height:19px}
+.notebtn.has{color:var(--tp-ink);border-color:var(--hi)}
+.notebtn i{position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;border-radius:9px;background:var(--hi);color:var(--tp-btn-ink);font:600 11px/18px var(--tp-font);font-style:normal;text-align:center;padding:0 4px}
+.tnote{padding:10px 0;border-bottom:1px solid var(--tp-line)}
+.tnote p{margin:4px 0 0;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--tp-ink);font-size:15px;line-height:1.45}
+.tnmeta{display:flex;gap:8px;align-items:baseline;font-size:13px;color:var(--tp-ink2)}
+.tnmeta b{color:var(--tp-ink)}
+.tnmeta button{margin-left:auto;background:none;border:0;padding:4px 2px;color:var(--tp-ink2);font:inherit;font-size:13px;text-decoration:underline;cursor:pointer}
+.tnempty{margin:4px 0 12px;color:var(--tp-ink2);font-size:14px}
+#tnList{max-height:38vh;overflow:auto;margin-bottom:10px}
+[data-supimport]{display:none!important}
 /* ---- sign-in screen ---- */
 #gate{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:20px;padding-bottom:max(20px,env(safe-area-inset-bottom));overflow:auto}
 #gate[hidden]{display:none}
@@ -517,11 +533,11 @@ body.gated #app,body.gated>.nav{display:none}
 <div id="gate" hidden></div>
 
 <script src="vendor/supabase.js"></script>
-<script src="hub.js?v=2026.11.28.4"></script>
+<script src="hub.js?v=2026.11.28.5"></script>
 <script>
 (function () {
   'use strict';
-  var PAGE_VERSION = '2026.11.28.4';
+  var PAGE_VERSION = '2026.11.28.5';
   var D = null;
 
   /* ---------- small helpers ---------- */
@@ -657,7 +673,7 @@ body.gated #app,body.gated>.nav{display:none}
   var LEAFART = '<svg class="leafart" viewBox="-10 -100 300 130" aria-hidden="true"><path d="M0 0C46 -6 96 -16 142 -34C176 -47 204 -62 232 -82" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M0 0C17.360000000000003 -12 44.64 -11.040000000000001 62 0C44.64 11.040000000000001 17.360000000000003 12 0 0Z" transform="translate(20 -3) rotate(158)" fill="currentColor" opacity="0.7"/><path d="M0 0L49.6 0" transform="translate(20 -3) rotate(158)" stroke="currentColor" stroke-width=".9" stroke-linecap="round" opacity=".45"/><path d="M0 0C16.240000000000002 -11 41.76 -10.120000000000001 58 0C41.76 10.120000000000001 16.240000000000002 11 0 0Z" transform="translate(34 -5) rotate(28)" fill="currentColor" opacity="0.95"/><path d="M0 0L46.4 0" transform="translate(34 -5) rotate(28)" stroke="currentColor" stroke-width=".9" stroke-linecap="round" opacity=".45"/><path d="M0 0C18.48 -13 47.519999999999996 -11.96 66 0C47.519999999999996 11.96 18.48 13 0 0Z" transform="translate(70 -11) rotate(172)" fill="currentColor" opacity="0.95"/><path d="M0 0L52.8 0" transform="translate(70 -11) rotate(172)" stroke="currentColor" stroke-width=".9" stroke-linecap="round" opacity=".45"/><path d="M0 0C19.6 -13 50.4 -11.96 70 0C50.4 11.96 19.6 13 0 0Z" transform="translate(86 -14) rotate(22)" fill="currentColor" opacity="0.7"/><path d="M0 0L56.0 0" transform="translate(86 -14) rotate(22)" stroke="currentColor" stroke-width=".9" stroke-linecap="round" opacity=".45"/><path d="M0 0C16.8 -12 43.199999999999996 -11.040000000000001 60 0C43.199999999999996 11.040000000000001 16.8 12 0 0Z" transform="translate(124 -26) rotate(190)" fill="currentColor" opacity="0.45"/><path d="M0 0L48.0 0" transform="translate(124 -26) rotate(190)" stroke="currentColor" stroke-width=".9" stroke-linecap="round" opacity=".45"/><path d="M0 0C20.720000000000002 -14 53.28 -12.88 74 0C53.28 12.88 20.720000000000002 14 0 0Z" transform="translate(140 -33) rotate(12)" fill="currentColor" opacity="0.95"/><path d="M0 0L59.2 0" transform="translate(140 -33) rotate(12)" stroke="currentColor" stroke-width=".9" stroke-linecap="round" opacity=".45"/><path d="M0 0C14.000000000000002 -10 36 -9.200000000000001 50 0C36 9.200000000000001 14.000000000000002 10 0 0Z" transform="translate(178 -50) rotate(210)" fill="currentColor" opacity="0.7"/><path d="M0 0L40.0 0" transform="translate(178 -50) rotate(210)" stroke="currentColor" stroke-width=".9" stroke-linecap="round" opacity=".45"/><path d="M0 0C18.48 -12 47.519999999999996 -11.040000000000001 66 0C47.519999999999996 11.040000000000001 18.48 12 0 0Z" transform="translate(196 -60) rotate(-8)" fill="currentColor" opacity="0.45"/><path d="M0 0L52.8 0" transform="translate(196 -60) rotate(-8)" stroke="currentColor" stroke-width=".9" stroke-linecap="round" opacity=".45"/><path d="M0 0C16.240000000000002 -11 41.76 -10.120000000000001 58 0C41.76 10.120000000000001 16.240000000000002 11 0 0Z" transform="translate(232 -82) rotate(-38)" fill="currentColor" opacity="0.95"/><path d="M0 0L46.4 0" transform="translate(232 -82) rotate(-38)" stroke="currentColor" stroke-width=".9" stroke-linecap="round" opacity=".45"/></svg>';
 
   /* ---------- tabs ---------- */
-  var TABS = [['overview', 'Home', 'home'], ['schedule', 'Schedule', 'calendar'], ['money', 'Money', 'wallet'], ['more', 'More', 'more']];
+  var TABS = [['overview', 'Home', 'home'], ['schedule', 'Schedule', 'calendar'], ['money', 'Money', 'wallet'], ['supplies', 'Supplies', 'box'], ['more', 'More', 'more']];
   var tab = 'overview';
   var view = { schedule: sess.get('sg-sched') || 'visits', money: sess.get('sg-money') || 'history', more: sess.get('sg-more') || 'leads' };
   if (['todo', 'owed', 'expenses', 'history'].indexOf(view.money) < 0) view.money = 'history';   // older saved names
@@ -807,23 +823,64 @@ body.gated #app,body.gated>.nav{display:none}
       var now = new Date(), endLast = new Date(now.getFullYear(), now.getMonth(), 0), lastName = endLast.toLocaleDateString('en-US', { month: 'long' }), got = toDate(b.through) >= endLast;
       return [(got ? esc(lastName) + '\'s file is in' : '<em class="badtxt" style="font-style:normal">' + esc(lastName) + '\'s file isn\'t in yet</em>') + ' · bank data through ' + esc(fmtDate(b.through)), 'money', 'expenses'];
     }
-    if (key === 'expenses') return [e.inbox.length ? plural(e.inbox.length, 'expense') + ' waiting in the hub, ' + money(e.inbox.reduce(function (s, x) { return s + x.amount; }, 0), true) : 'Nothing waiting in the hub', 'money', 'expenses'];
+    if (key === 'expenses' && D.expenses.moved) return [e.inbox.length ? plural(e.inbox.length, 'expense') + ' waiting in the hub, ' + money(e.inbox.reduce(function (s, x) { return s + x.amount; }, 0), true) : 'Nothing waiting in the hub', 'money', 'expenses'];
     return null;
   }
+  var NOTEICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14a1 1 0 0 1 1 1v10l-5 5H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/><path d="M15 20v-4a1 1 0 0 1 1-1h4"/><path d="M8 9h8M8 13h5"/></svg>';
   function todoCard() {
-    var t = D.todos; if (!t || !t.items.length) return '';
-    var wk = toDate(t.week), pct = Math.round(t.done / t.items.length * 100), weekly = t.items.filter(function (x) { return x.cadence !== 'monthly'; }).length, monthly = t.items.length - weekly;
-    var foot = (weekly ? 'Week of ' + esc(fmtDate(wk)) + '. Weekly items reset every Monday. Last week: ' + (t.lastWeekDone || 0) + ' of ' + weekly + '. ' : '') + (monthly ? 'Monthly items reset on the 1st. ' : '') + 'Only you see this list.';
+    var t = D.todos; if (!t || !t.items.length) return planCard();
+    var wk = toDate(t.week), pct = Math.round(t.done / t.items.length * 100);
+    var weekly = t.items.filter(function (x) { return x.cadence === 'weekly'; }).length, monthly = t.items.filter(function (x) { return x.cadence === 'monthly'; }).length;
+    var foot = (weekly ? 'Week of ' + esc(fmtDate(wk)) + '. Weekly items reset every Monday. Last week: ' + (t.lastWeekDone || 0) + ' of ' + weekly + '. ' : '') + (monthly ? 'Monthly items reset on the 1st. ' : '') + 'Tap the note icon to leave a note on an item.';
+    var groups = [], seen = {};
+    t.items.forEach(function (x) { var k = x.key !== 'plan' ? 'routine' : x.phase == null ? 'habit' : 'p' + x.phase; if (!seen[k]) { seen[k] = { k: k, items: [] }; groups.push(seen[k]); } seen[k].items.push(x); });
+    var gname = function (g) { return g.k === 'routine' ? 'Routine' : g.k === 'habit' ? 'Plan: keep doing' : 'Plan: phase ' + g.k.slice(1); };
+    var one = function (x) {
+      var live = x.key === 'plan' ? null : todoLive(x.key), tag = x.cadence === 'monthly' ? pill('Monthly', 'plain') + ' ' : (x.cadence === 'weekly' && x.key === 'plan') ? pill('Weekly', 'plain') + ' ' : '';
+      var act = live ? '<button type="button" class="tp-btn tp-sm tp-ghost" data-go="' + live[1] + '" data-seg-go="' + live[2] + '" aria-label="Open ' + esc(x.title) + '">Open</button>'
+        : (x.key === 'plan' || x.key === 'bankfile') ? '' : '<a class="tp-btn tp-sm tp-ghost" href="https://secure.getjobber.com/" target="_blank" rel="noopener" aria-label="Open Jobber for ' + esc(x.title) + '">Jobber</a>';
+      return '<div class="rowwrap todo ' + (act ? 'two' : 'one') + (x.done ? ' done' : '') + '"><label class="tp-row"><input type="checkbox" class="tick" data-todo="' + esc(x.id) + '"' + (x.done ? ' checked' : '') + ' aria-label="' + esc(x.title) + '">' +
+        '<span class="tp-t"><b>' + esc(x.title) + '</b><span>' + tag + (x.done ? 'Done ' + esc(fmtDate(x.doneAt, x.cadence === 'weekly' ? { weekday: 'short' } : { month: 'short', day: 'numeric' })) + (live ? ' · ' + live[0] : '') : (live ? live[0] : esc(x.detail))) + '</span></span></label>' +
+        '<span class="rowacts"><button type="button" class="notebtn' + (x.notes ? ' has' : '') + '" data-todonote="' + esc(x.id) + '" aria-label="Notes for ' + esc(x.title) + (x.notes ? ', ' + x.notes + ' so far' : '') + '">' + NOTEICON + (x.notes ? '<i>' + x.notes + '</i>' : '') + '</button>' + act + '</span></div>';
+    };
     return sect(weekly ? 'Your week' : 'Your list', '', t.done + ' of ' + t.items.length + ' done') + '<div class="glass">' +
       '<div style="padding:12px 15px 2px"><span class="bar" style="margin-top:0"><i style="width:' + pct + '%"></i></span></div>' +
-      t.items.map(function (x) {
-        var live = todoLive(x.key), month = x.cadence === 'monthly' ? pill('Monthly', 'plain') + ' ' : '';
-        return '<div class="rowwrap todo' + (x.done ? ' done' : '') + '"><label class="tp-row"><input type="checkbox" class="tick" data-todo="' + esc(x.id) + '"' + (x.done ? ' checked' : '') + ' aria-label="' + esc(x.title) + '">' +
-          '<span class="tp-t"><b>' + esc(x.title) + '</b><span>' + month + (x.done ? 'Done ' + esc(fmtDate(x.doneAt, x.cadence === 'monthly' ? { month: 'short', day: 'numeric' } : { weekday: 'short' })) + (live ? ' · ' + live[0] : '') : (live ? live[0] : esc(x.detail))) + '</span></span></label>' +
-          (live ? '<button type="button" class="tp-btn tp-sm tp-ghost rowact" data-go="' + live[1] + '" data-seg-go="' + live[2] + '" aria-label="Open ' + esc(x.title) + '">Open</button>'
-            : x.key === 'bankfile' ? '' : '<a class="tp-btn tp-sm tp-ghost rowact" href="https://secure.getjobber.com/" target="_blank" rel="noopener" aria-label="Open Jobber for ' + esc(x.title) + '">Jobber</a>') + '</div>';
-      }).join('') +
-      '<div class="note" style="border-top:1px solid var(--tp-line)">' + foot + '</div></div>';
+      groups.map(function (g) { return (groups.length > 1 ? '<div class="sub"><span>' + gname(g) + '</span><span class="num">' + g.items.filter(function (x) { return x.done; }).length + ' of ' + g.items.length + '</span></div>' : '') + g.items.map(one).join(''); }).join('') +
+      '<div class="note" style="border-top:1px solid var(--tp-line)">' + foot + '</div></div>' + planCard();
+  }
+  /* Owner and bookkeeper: how far along each person's plan items are. Counts only. */
+  function planCard() {
+    var p = D.plan; if (!p || !p.length) return '';
+    return sect('Plan progress') + '<div class="glass">' + p.map(function (g) {
+      return '<div class="tp-row static"><span class="tp-t"><b>' + esc(g.name) + '</b><span>' + g.phases.map(function (f) { return esc(f.label) + ' ' + f.done + '/' + f.total; }).join(' · ') + '</span>' +
+        '<span class="bar" style="margin-top:8px"><i style="width:' + (g.total ? Math.round(g.done / g.total * 100) : 0) + '%"></i></span></span><span class="amt num">' + g.done + ' of ' + g.total + '</span></div>'; }).join('') + '</div>';
+  }
+  /* Notes on a to-do: who, when, what. Anyone who can see the item can add one; you can delete your own. */
+  function openTodoNotes(id) {
+    var x = ((D.todos && D.todos.items) || []).filter(function (i) { return i.id === id; })[0]; if (!x) return;
+    var draw = function (notes, err, draft) {
+      TG.sheet(TG.sheetHead('Notes', esc(x.title)) +
+        '<div id="tnList">' + (notes === null ? TP.loading('Loading notes…') : notes.length ? notes.map(function (n) {
+          return '<div class="tnote"><div class="tnmeta"><b>' + esc(n.by || 'Someone') + '</b><span>' + esc(fmtDate(n.at, { month: 'short', day: 'numeric' })) + '</span>' + (n.mine ? '<button type="button" data-delnote="' + esc(n.id) + '">Delete</button>' : '') + '</div><p>' + esc(n.body) + '</p></div>'; }).join('')
+          : '<p class="tnempty">No notes yet.</p>') + '</div>' +
+        '<label class="tp-label" for="tnText">Add a note</label><textarea class="tp-input" id="tnText" rows="3" maxlength="1000" placeholder="What happened, what\'s next, who to ask">' + esc(draft || '') + '</textarea>' +
+        '<div class="tp-err" id="tnErr" role="alert"' + (err ? '' : ' hidden') + '>' + esc(err || '') + '</div>' +
+        '<div class="acts"><button type="button" class="tp-btn" id="tnSave">Save note</button><button type="button" class="tp-btn tp-ghost" data-close>Done</button></div>');
+      if (notes === null) return;
+      var count = function (list) { x.notes = list.length; renderOverview(); };
+      $('#tnSave').addEventListener('click', function () {
+        var text = $('#tnText').value.trim(); if (!text) { $('#tnErr').hidden = false; $('#tnErr').textContent = 'Type the note first.'; return; }
+        this.disabled = true; this.innerHTML = '<span class="tp-mk tp-sm tp-white"></span>';
+        call('addTodoNote', [id, text]).then(function (j) { var l = JSON.parse(j); count(l); draw(l); TG.toast('Note saved'); }).catch(function (e) { draw(notes, (e && e.message) || 'That didn\'t save. Try again.', text); });
+      });
+      $$('#tnList [data-delnote]').forEach(function (b) { b.addEventListener('click', function () {
+        if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to delete'; return; }
+        b.disabled = true;
+        call('deleteTodoNote', [id, b.dataset.delnote]).then(function (j) { var l = JSON.parse(j); count(l); draw(l, '', $('#tnText') ? $('#tnText').value : ''); }).catch(function (e) { draw(notes, (e && e.message) || 'That didn\'t delete.', $('#tnText') ? $('#tnText').value : ''); });
+      }); });
+    };
+    draw(null);
+    call('getTodoNotes', [id]).then(function (j) { draw(JSON.parse(j)); }).catch(function (e) { draw([], (e && e.message) || 'Notes didn\'t load.'); });
   }
   function isNewReq(r) { return ['new', 'needs_approval', 'overdue'].indexOf(r.status) >= 0; }
 
@@ -1276,7 +1333,7 @@ body.gated #app,body.gated>.nav{display:none}
       html += sect('About this hub') + '<div class="glass pad"><div class="kv"><span>Signed in as</span><b>' + esc(me.name || 'You') + '</b></div>' +
         '<div class="kv"><span>Data from Jobber</span><b>' + esc(newest ? ago(newest) : ago(D.updated)) + '</b></div>' +
         '<div class="kv"><span>Version</span><b>' + esc(D.version || PAGE_VERSION) + '</b></div></div>' +
-        '<div class="note free">The hub only reads from Jobber and never changes anything there. Supplies, to-dos and spending are still in the old hub for now.</div>';
+        '<div class="note free">The hub only reads from Jobber and never changes anything there. Spending and expenses are still in the old hub for now.</div>';
     }
     $('#tab-more').innerHTML = html;
   }
@@ -1529,6 +1586,7 @@ body.gated #app,body.gated>.nav{display:none}
     var t = e.target;
     if (!t.closest) return;
     var tb = t.closest('[data-tab]'); if (tb) { goTab(tb.dataset.tab); return; }
+    var tn = t.closest('[data-todonote]'); if (tn) { openTodoNotes(tn.dataset.todonote); return; }
     if (t.closest('[data-addexp]')) { openExpense(); return; }
     var en = t.closest('[data-entered]');
     if (en) {

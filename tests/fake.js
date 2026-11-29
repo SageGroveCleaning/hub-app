@@ -35,7 +35,18 @@ window.HUBFAKE = (function () {
       { id: 'c2', name: 'River Sample Orthodontics', email: '', phone: '555-0101', web_uri: '', is_lead: false, is_archived: false, created_at: at(-300) },
       { id: 'l1', name: 'Dana Newlead', lead_source: 'Google', web_uri: '', is_lead: true, is_archived: null, created_at: at(-4) }],
     jobber_visits: visits, jobber_time_entries: entries,
+    supplies: [['Glass cleaner', 'Basement', '4'], ['Microfiber cloths', 'Basement', '2 packs'], ['Vacuum bags', 'Basement', '1'], ['Glass cleaner', 'Van', '1'], ['Old mop heads', 'Basement', '0']].map(function (x, i) {
+      return { id: 's' + i, item: x[0], location: x[1], have: x[2], status: i === 2 ? 'needed' : '', ordered_on: '', order_qty: '', cost: null, arrived_on: '', note: '', reordered: '', eom: '', date: '', requested: '', active: i !== 4, updated_at: at(-1), updated_by: 'a', requested_at: null, requested_by: null }; }),
+    supply_locations: [{ name: 'Basement', sort: 0, columns: [['have', '# we have'], ['orderedOn', 'Ordered on'], ['orderQty', 'How many'], ['cost', 'Cost $']] }, { name: 'Van', sort: 1, columns: [] }],
+    supply_log: [{ action: 'ordered', to_value: '42.5', at: at(0) }],
+    todos: [['T1', 'Send draft invoices', 'drafts', 'weekly', 'bookkeeper', null], ['K1', 'Check ad results', 'plan', 'once', 'bookkeeper', 0], ['K2', 'Weekly cash look-ahead', 'plan', 'weekly', 'bookkeeper', 0],
+      ['P1', 'List every debt', 'plan', 'once', 'owner', 0], ['P2', 'Monthly money review', 'plan', 'monthly', 'owner', null], ['F1', 'Use the new application questions', 'plan', 'once', 'manager', 1], ['F2', 'Show cleaners the hub', 'plan', 'once', 'manager', 2]]
+      .map(function (x, i) { return { id: x[0], title: x[1], detail: 'How to do it.', key: x[2], sort: i, active: true, cadence: x[3], owner_role: x[4], phase: x[5] }; }),
+    todo_done: [{ todo_id: 'P1', period: '2000-01-01', done: true, done_at: at(-2), done_by: 'a' }],
+    todo_notes: [{ id: 'n1', todo_id: 'F1', body: 'Posted on Indeed.', by: 'c', at: at(-1) }],
   };
+  var myId = function () { return role === 'owner' ? 'a' : role === 'bookkeeper' ? 'b' : role === 'manager' ? 'c' : null; };
+  var seq = 0, deny = { message: 'new row violates row-level security policy', code: '42501' };
   var money = function () { return role === 'owner' || role === 'bookkeeper'; };
   var staff = function () { return role === 'owner' || role === 'bookkeeper' || role === 'manager'; };
   function Q(rows) { this.rows = rows.slice(); }
@@ -50,12 +61,42 @@ window.HUBFAKE = (function () {
   Q.prototype.not = function (c, op, x) { return this.f(function (r) { return r[c] !== x; }); };
   Q.prototype.order = function (c, o) { var s = o && o.ascending === false ? -1 : 1; this.rows.sort(function (a, b) { return s * cmp(a[c], b[c]); }); return this; };
   Q.prototype.limit = function (n) { this.rows = this.rows.slice(0, n); return this; };
-  Q.prototype.then = function (ok, bad) { return Promise.resolve({ data: this.rows, error: null }).then(ok, bad); };
+  Q.prototype.insert = function (rows) { this.op = { t: 'insert', rows: [].concat(rows) }; return this; };
+  Q.prototype.update = function (patch) { this.op = { t: 'update', patch: patch }; return this; };
+  Q.prototype.upsert = function (rows, o) { this.op = { t: 'upsert', rows: [].concat(rows), keys: String((o && o.onConflict) || 'id').split(','), ignore: !!(o && o.ignoreDuplicates) }; return this; };
+  Q.prototype.delete = function () { this.op = { t: 'delete' }; return this; };
+  Q.prototype.run = function () {
+    var op = this.op, tb = this.table, T = DB[tb] || (DB[tb] = []), self = this;
+    if (!op) return { data: this.rows, error: null };
+    var todoRole = function (id) { var t = DB.todos.filter(function (x) { return x.id === id; })[0]; return t && t.owner_role; };
+    if (op.t === 'insert' || op.t === 'upsert') {
+      var out = [];
+      for (var i = 0; i < op.rows.length; i++) {
+        var r = Object.assign({}, op.rows[i]);
+        if (tb === 'todo_done' && todoRole(r.todo_id) !== role) return { data: null, error: deny };
+        if (tb === 'supplies') { if (T.some(function (x) { return x.active && x.id !== r.id && x.item.toLowerCase() === String(r.item).toLowerCase() && x.location.toLowerCase() === String(r.location).toLowerCase(); })) return { data: null, error: { code: '23505', message: 'duplicate key' } };
+          r = Object.assign({ id: 'new' + (++seq), have: '', status: '', ordered_on: '', order_qty: '', cost: null, arrived_on: '', note: '', reordered: '', eom: '', date: '', requested: '', active: true, updated_at: new Date().toISOString(), updated_by: myId() }, r); }
+        if (tb === 'todo_notes') r = Object.assign({ id: 'note' + (++seq), at: new Date().toISOString() }, r);
+        var hit = op.t === 'upsert' ? T.filter(function (x) { return op.keys.every(function (k) { return x[k] === r[k]; }); })[0] : null;
+        if (hit) { if (!op.ignore) Object.assign(hit, r); out.push(hit); } else { T.push(r); out.push(r); }
+      }
+      return { data: out, error: null };
+    }
+    if (op.t === 'update') { this.rows.forEach(function (x) { Object.assign(x, op.patch, tb === 'supplies' ? { updated_at: new Date().toISOString(), updated_by: myId() } : {}); }); return { data: this.rows, error: null }; }
+    if (op.t === 'delete') { var gone = this.rows.filter(function (x) { return tb !== 'todo_notes' || x.by === myId(); }); DB[tb] = T.filter(function (x) { return gone.indexOf(x) < 0; }); return { data: gone, error: null }; }
+  };
+  Q.prototype.then = function (ok, bad) { return Promise.resolve(this.run()).then(ok, bad); };
   var ok = function (data) { return Promise.resolve({ data: data, error: null }); };
   return {
-    from: function (t) { if (!session) return new Q([]); if (t === 'jobber_payments' && !money()) return new Q([]); return new Q(staff() ? (DB[t] || []) : []); },
+    from: function (t) {
+      var rows = !session || !staff() ? [] : (DB[t] || []);
+      if (t === 'jobber_payments' && !money()) rows = [];
+      if (t === 'todos' && !money()) rows = rows.filter(function (x) { return x.owner_role === role; });
+      if ((t === 'todo_done' || t === 'todo_notes') && !money()) rows = rows.filter(function (x) { var td = DB.todos.filter(function (y) { return y.id === x.todo_id; })[0]; return td && td.owner_role === role; });
+      var q = new Q(rows); q.table = t; return q;
+    },
     rpc: function (name) {
-      if (name === 'whoami') return ok(role ? [{ id: 'me', name: role === 'manager' ? 'Riley' : role === 'owner' ? 'Morgan' : 'Casey', role: role }] : []);
+      if (name === 'whoami') return ok(role ? [{ id: myId(), name: role === 'manager' ? 'Riley' : role === 'owner' ? 'Morgan' : 'Casey', role: role }] : []);
       if (name === 'team_names') return ok(role ? [{ id: 'a', name: 'Morgan', role: 'owner' }, { id: 'b', name: 'Casey', role: 'bookkeeper' }, { id: 'c', name: 'Riley', role: 'manager' }] : []);
       if (name === 'hub_cash_months') { var out = [], d = new Date(); for (var i = 11; i >= 0; i--) { var m = new Date(d.getFullYear(), d.getMonth() - i, 15); out.push({ month: m.getFullYear() + '-' + ('0' + (m.getMonth() + 1)).slice(-2), total: money() ? 9000 + ((i * 1371) % 4200) : 0 }); } return ok(out); }
       if (name === 'jobber_sync_status') return ok(staff() ? [{ name: 'visits', last_copied: new Date(now - 4 * 60000).toISOString() }, { name: 'invoices', last_copied: new Date(now - 4 * 60000).toISOString() }] : []);

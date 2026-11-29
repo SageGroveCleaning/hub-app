@@ -189,8 +189,15 @@
       ask(sb.from('jobber_visits').select('id,title,start_at,end_at,all_day,is_complete,client_name,job_number,job_title,job_web_uri,assigned_names,time_entry_ids').gte('start_at', iso(addDays(today0, -7))).lt('start_at', iso(addDays(today0, 8))).order('start_at').limit(1000), 'The schedule'),
       ask(sb.from('jobber_time_entries').select('id,start_at,end_at,seconds,approved,ticking,user_name,job_number').gte('start_at', iso(addDays(mon, -7))).lt('start_at', iso(addDays(mon, 7))).limit(1000), 'Time entries'),
       ask(sb.rpc('jobber_sync_status'), 'The Jobber status'),
+      ask(sb.from('supplies').select('*').eq('active', true).order('item').limit(3000), 'Supplies'),
+      ask(sb.from('supply_locations').select('*').order('sort'), 'Supply locations'),
+      ask(sb.from('supply_log').select('to_value').eq('action', 'ordered').gte('at', iso(localMidnight(ymd(now).slice(0, 8) + '01'))).limit(1000), 'Supply orders'),
+      ask(sb.from('todos').select('*').eq('active', true).order('sort').limit(500), 'To-dos'),
+      ask(sb.from('todo_done').select('todo_id,period,done,done_at').in('period', todoPeriods(now)).limit(2000), 'To-dos'),
+      ask(sb.from('todo_notes').select('todo_id').limit(5000), 'To-do notes'),
     ]).then(function (r) {
       var me = r[0][0], team = r[1], months = r[2], pay = r[3], open = r[4], paidBal = r[5], jobs = r[6], reqs = r[7], quotes = r[8], leads = r[9], visits = r[10], entries = r[11], sync = r[12];
+      ME = me || null; TEAM = team;
       if (!me) { var e = new Error('not-on-list'); e.code = 'not-on-list'; throw e; }
       var recentRows = pay.filter(function (p) { return time(p.entry_date) >= now.getTime() - 21 * DAY; });
       var invIds = recentRows.map(function (p) { return p.invoice_id; }).filter(Boolean).filter(function (x, i, a) { return a.indexOf(x) === i; }).slice(0, 150);
@@ -232,25 +239,173 @@
             quotes: quotes.map(function (q) { return { num: q.quote_number, title: q.title, client: q.client_name, status: q.status, sent: q.sent_at, created: q.created_at, url: q.web_uri || '' }; }).sort(byNew),
             leads: leads.map(function (c) { return { name: c.name, source: c.lead_source, created: c.created_at, url: c.web_uri || '' }; }).sort(byNew).slice(0, 20) },
           schedule: scheduleSection(visits, entries, now), hours: hoursSection(entries, now), collect: collectSection(open, x[1], now),
-          hiring: { summary: null, links: {} }, email: {}, expenses: {}, supplies: {}, todos: null, books: null, jobHours: null,
+          hiring: { summary: null, links: {} }, email: {}, expenses: {}, books: null, jobHours: null,
+          supplies: suppliesSection(r[13], r[14], r[15], team), todos: null, plan: null,
           links: [{ group: 'Jobber', label: 'Jobber', url: 'https://secure.getjobber.com/', note: 'Schedule, clients, invoices' },
             { group: 'Hiring', label: 'Indeed for Employers', url: 'https://employers.indeed.com/', note: 'Job posts and candidates' },
             { group: 'Google', label: 'Gmail', url: 'https://mail.google.com/', note: '' },
             { group: 'Google', label: 'Calendar', url: 'https://calendar.google.com/', note: '' }],
         };
+        var td = todosSection(r[16], r[17], r[18], me, team, now);
+        D.todos = td.mine; D.plan = td.plan;
         return D;
       });
     });
   }
 
+  /* ---------- supplies ---------- */
+  var ME = null, TEAM = [];
+  var SUP_DEFAULT = [['have', '# we have'], ['orderedOn', 'Ordered on'], ['orderQty', 'How many'], ['cost', 'Cost $'], ['reordered', 'Re-ordered?'], ['eom', 'EOM total']];
+  var SUP_COL = { item: 'item', have: 'have', orderedOn: 'ordered_on', orderQty: 'order_qty', cost: 'cost', arrivedOn: 'arrived_on', reordered: 'reordered', eom: 'eom', date: 'date', requested: 'requested', note: 'note' };
+  function suppliesSection(rows, locs, log, team) {
+    var names = {}; team.forEach(function (p) { names[p.id] = p.name; });
+    var items = rows.map(function (r) { return { id: r.id, item: r.item, location: r.location || 'Main stock', have: r.have || '', status: r.status || '', low: r.status === 'needed',
+      reqAt: r.requested_at || '', reqBy: names[r.requested_by] || '', orderedOn: r.ordered_on || '', orderQty: r.order_qty || '', cost: r.cost == null ? null : round(r.cost), arrivedOn: r.arrived_on || '',
+      note: r.note || '', at: r.updated_at || '', by: names[r.updated_by] || '', reordered: r.reordered || '', eom: r.eom || '', date: r.date || '', requested: r.requested || '' }; });
+    var order = locs.map(function (l) { return l.name; }), cols = {}; locs.forEach(function (l) { cols[l.name] = l.columns; });
+    var locations = items.map(function (x) { return x.location; }).filter(function (v, i, a) { return a.indexOf(v) === i; })
+      .sort(function (a, b) { var x = order.indexOf(a), y = order.indexOf(b); return (x < 0 ? 999 : x) - (y < 0 ? 999 : y) || a.localeCompare(b); });
+    var layouts = {}; locations.forEach(function (l) { layouts[l] = (cols[l] && cols[l].length) ? cols[l] : SUP_DEFAULT; });
+    var need = items.filter(function (x) { return x.status === 'needed'; }).length;
+    return { items: items, locations: locations, layouts: layouts, need: need, low: need, ordered: items.filter(function (x) { return x.status === 'ordered'; }).length,
+      spentMonth: round(log.reduce(function (s, l) { return s + num(l.to_value); }, 0)) };
+  }
+  function clean(v, max) { return String(v == null ? '' : v).replace(/[\u0000-\u001f]+/g, ' ').trim().slice(0, max); }
+  function cost(v) {
+    if (v === '' || v == null) return null;
+    var n = Math.round(Number(String(v).replace(/[$,\s]/g, '')) * 100) / 100;
+    if (isNaN(n) || n < 0 || n > 100000) throw new Error('The cost needs to be a dollar amount, or leave it blank.');
+    return n;
+  }
+  /* A date as someone types it: "11/20", "11/20/26", "today" or yyyy-MM-dd becomes yyyy-MM-dd. Anything else is kept as typed. */
+  function typedDay(v) {
+    v = String(v == null ? '' : v).trim();
+    if (!v) return '';
+    if (/^today$/i.test(v)) return ymd(new Date());
+    if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
+    var m = /^(\d{1,2})[\/\-.](\d{1,2})(?:[\/\-.](\d{2}|\d{4}))?$/.exec(v);
+    if (!m || +m[1] < 1 || +m[1] > 12 || +m[2] < 1 || +m[2] > 31) return clean(v, 30);
+    return (m[3] ? (m[3].length === 2 ? '20' + m[3] : m[3]) : ymd(new Date()).slice(0, 4)) + '-' + ('0' + m[1]).slice(-2) + '-' + ('0' + m[2]).slice(-2);
+  }
+  /* A save that didn't happen says why in plain words. */
+  function saved(r, gone, dupe) {
+    if (r.error) {
+      if (r.error.code === '23505') throw new Error(dupe || 'That\'s already on the list.');
+      if (r.error.code === '42501' || /row-level security/i.test(r.error.message)) throw new Error('You don\'t have access to change that.');
+      if (r.error.code === '23514') throw new Error('That\'s too long for this box. Shorten it and try again.');
+      throw new Error('That didn\'t save: ' + r.error.message);
+    }
+    if (gone && (!r.data || !r.data.length)) throw new Error(gone);
+    return r.data;
+  }
+  var GONE = 'That item isn\'t on the list any more.';
+  function supUpdate(id, patch) { return sb.from('supplies').update(patch).eq('id', String(id)).eq('active', true).select('id,item,location').then(function (r) { return saved(r, GONE, 'That name is already listed at this location.'); }); }
+  function fresh() { return buildData().then(function (d) { return JSON.stringify(d); }); }
+  var SUPPLY = {
+    saveSupply: function (form) {
+      form = form || {};
+      var item = clean(form.item, 80), location = clean(form.location, 60);
+      if (!item) throw new Error('Add the item\'s name.');
+      if (!location) throw new Error('Say where it\'s kept.');
+      var row = { item: item, location: location, have: clean(form.have, 40), note: clean(form.note, 300) };
+      if (form.full) { row.ordered_on = clean(form.orderedOn, 30); row.order_qty = clean(form.orderQty, 30); row.cost = cost(form.cost); row.arrived_on = clean(form.arrivedOn, 30);
+        row.reordered = clean(form.reordered, 30); row.eom = clean(form.eom, 30); row.date = clean(form.date, 30); row.requested = clean(form.requested, 40); }
+      var dupe = '"' + item + '" is already listed at ' + location + '. Open it to change the count.';
+      var go = form.id ? sb.from('supplies').update(row).eq('id', String(form.id)).select('id').then(function (r) { return saved(r, GONE, dupe); })
+        : sb.from('supplies').insert(row).select('id').then(function (r) { return saved(r, '', dupe); });
+      return go.then(function () { return sb.from('supply_locations').upsert({ name: location }, { onConflict: 'name', ignoreDuplicates: true }); }).then(fresh);
+    },
+    setSupplyHave: function (id, have) { return supUpdate(id, { have: clean(have, 40) }).then(fresh); },
+    setSupplyOrder: function (id, step, form) {
+      form = form || {};
+      if (['need', 'ordered', 'arrived', 'clear'].indexOf(step) < 0) throw new Error('Unknown step.');
+      var on = /^\d{4}-\d{2}-\d{2}$/.test(String(form.on || '').trim()) ? String(form.on).trim() : ymd(new Date()), have = clean(form.have, 40), patch;
+      if (step === 'need') patch = { status: 'needed', requested_at: new Date().toISOString(), requested_by: ME && ME.id, requested: ((ME && ME.name) || 'Someone') + ', ' + new Intl.DateTimeFormat('en-US', { timeZone: CFG.tz, month: 'short', day: 'numeric' }).format(new Date()) };
+      if (step === 'ordered') patch = { status: 'ordered', ordered_on: on, order_qty: clean(form.qty, 30), cost: cost(form.cost), arrived_on: '' };
+      if (step === 'arrived') { patch = { status: '', arrived_on: on }; if (have) patch.have = have; }
+      if (step === 'clear') patch = { status: '' };
+      return supUpdate(id, patch).then(fresh);
+    },
+    setSupplyCell: function (id, field, value) {
+      if (!SUP_COL[field]) throw new Error('That column can\'t be changed here.');
+      var v = field === 'cost' ? cost(value) : ['orderedOn', 'arrivedOn', 'date'].indexOf(field) >= 0 ? typedDay(value) : clean(value, field === 'item' ? 80 : field === 'note' ? 300 : 40);
+      if (field === 'item' && !v) throw new Error('A product needs a name. Open it and use Remove to take it off the list.');
+      var patch = {}; patch[SUP_COL[field]] = v;
+      return supUpdate(id, patch).then(function () { return JSON.stringify({ id: String(id), field: field, value: v }); });
+    },
+    addSupplyLocation: function (name, copyFrom) {
+      name = clean(name, 60); copyFrom = String(copyFrom || '').trim();
+      if (!name) throw new Error('Name the location.');
+      if (!copyFrom) throw new Error('Pick a list to start from.');
+      return Promise.all([sb.from('supplies').select('item,location').eq('active', true).limit(3000), sb.from('supply_locations').select('*')]).then(function (r) {
+        var rows = saved(r[0]) || [], locs = saved(r[1]) || [];
+        if (rows.some(function (x) { return x.location.toLowerCase() === name.toLowerCase(); })) throw new Error(name + ' is already a location.');
+        var src = rows.filter(function (x) { return x.location === copyFrom; });
+        if (!src.length) throw new Error('Nothing is listed at ' + copyFrom + ' to copy.');
+        var from = locs.filter(function (l) { return l.name === copyFrom; })[0];
+        return sb.from('supply_locations').upsert({ name: name, columns: (from && from.columns) || SUP_DEFAULT, sort: locs.length }, { onConflict: 'name' })
+          .then(function (x) { saved(x); return sb.from('supplies').insert(src.map(function (i) { return { item: i.item, location: name }; })); }).then(function (x) { saved(x); });
+      }).then(fresh);
+    },
+    removeSupply: function (id) { return supUpdate(id, { active: false }).then(fresh); },
+  };
+
+  /* ---------- to-dos: weekly items reset on Monday, monthly on the 1st, one-time items stay done ---------- */
+  var ONCE = '2000-01-01';
+  function period(cadence, now) { return cadence === 'monthly' ? ymd(now).slice(0, 8) + '01' : cadence === 'once' ? ONCE : ymd(startOfWeek(now)); }
+  function prevPeriod(cadence, now) { return cadence === 'monthly' ? ymd(addDays(localMidnight(period('monthly', now)), -1)).slice(0, 8) + '01' : cadence === 'once' ? '' : ymd(addDays(startOfWeek(now), -7)); }
+  function todoPeriods(now) { return [period('weekly', now), prevPeriod('weekly', now), period('monthly', now), prevPeriod('monthly', now), ONCE]; }
+  function todosSection(todos, done, notes, me, team, now) {
+    var state = {}, counts = {};
+    done.forEach(function (d) { state[d.period + '|' + d.todo_id] = d; });
+    notes.forEach(function (n) { counts[n.todo_id] = (counts[n.todo_id] || 0) + 1; });
+    var all = todos.map(function (t) { var s = state[period(t.cadence, now) + '|' + t.id], p = state[prevPeriod(t.cadence, now) + '|' + t.id];
+      return { id: t.id, title: t.title, detail: t.detail || '', key: t.key || '', cadence: t.cadence, owner: t.owner_role, phase: t.phase, done: !!(s && s.done), doneAt: s && s.done ? s.done_at : '', lastDone: !!(p && p.done), notes: counts[t.id] || 0 }; });
+    var mine = all.filter(function (x) { return x.owner === me.role; }), weekly = mine.filter(function (x) { return x.cadence === 'weekly'; });
+    var out = mine.length ? { week: period('weekly', now), items: mine, done: mine.filter(function (x) { return x.done; }).length, total: mine.length, lastWeekDone: weekly.filter(function (x) { return x.lastDone; }).length, weekly: weekly.length } : null;
+    // Plan progress per person, for the owner and the bookkeeper (the database only hands them everyone's items).
+    var plan = null;
+    if (me.role === 'owner' || me.role === 'bookkeeper') {
+      plan = ['owner', 'manager', 'bookkeeper'].map(function (role) {
+        var items = all.filter(function (x) { return x.owner === role && x.key === 'plan'; }), who = team.filter(function (p) { return p.role === role; })[0], ph = {};
+        items.forEach(function (x) { var k = x.phase == null ? 'Habits' : 'Phase ' + x.phase, g = ph[k] = ph[k] || { label: k, done: 0, total: 0 }; g.total++; if (x.done) g.done++; });
+        return { role: role, name: who ? who.name : role, done: items.filter(function (x) { return x.done; }).length, total: items.length, phases: Object.keys(ph).sort().map(function (k) { return ph[k]; }) };
+      }).filter(function (g) { return g.total; });
+    }
+    return { mine: out, plan: plan };
+  }
+  var TODO = {
+    setTodoDone: function (id, done) {
+      return sb.from('todos').select('id,cadence').eq('id', String(id)).then(function (r) {
+        var t = (saved(r) || [])[0]; if (!t) throw new Error('That to-do isn\'t on the list any more.');
+        return sb.from('todo_done').upsert({ todo_id: t.id, period: period(t.cadence, new Date()), done: !!done, done_at: new Date().toISOString(), done_by: ME && ME.id }, { onConflict: 'todo_id,period' }).select('todo_id');
+      }).then(function (r) { saved(r, 'That to-do is on someone else\'s list.'); }).then(fresh);
+    },
+    getTodoNotes: function (id) {
+      var names = {}; TEAM.forEach(function (p) { names[p.id] = p.name; });
+      return sb.from('todo_notes').select('id,body,by,at').eq('todo_id', String(id)).order('at', { ascending: false }).limit(200).then(function (r) {
+        return JSON.stringify((saved(r) || []).map(function (n) { return { id: n.id, body: n.body, by: names[n.by] || '', mine: !!(ME && n.by === ME.id), at: n.at }; })); });
+    },
+    addTodoNote: function (id, body) {
+      body = String(body == null ? '' : body).replace(/[\u0000-\u0008\u000b-\u001f]+/g, ' ').trim().slice(0, 1000);
+      if (!body) throw new Error('Type the note first.');
+      return sb.from('todo_notes').insert({ todo_id: String(id), body: body, by: ME && ME.id }).select('id').then(function (r) { saved(r, 'That note didn\'t save.'); return TODO.getTodoNotes(id); });
+    },
+    deleteTodoNote: function (id, noteId) {
+      return sb.from('todo_notes').delete().eq('id', String(noteId)).select('id').then(function (r) { saved(r, 'Only the person who wrote a note can delete it.'); return TODO.getTodoNotes(id); });
+    },
+  };
+
   /* The page calls these by name, as it did on the old hub. Anything not moved over yet says so plainly. */
-  var LATER = { saveSupply: 'Supplies', setSupplyCell: 'Supplies', submitExpense: 'Expenses', setExpenseStatus: 'Expenses', setTodoDone: 'To-dos', logReminder: 'Reminder notes', getBankRows: 'Spending', getJobHours: 'Job timing', installUpdate: 'Updates' };
+  var LATER = { importSupplies: 'Importing from the old sheet (already done)', submitExpense: 'Expenses', setExpenseStatus: 'Expenses', logReminder: 'Reminder notes', getBankRows: 'Spending', getJobHours: 'Job timing', installUpdate: 'Updates' };
   window.HUBCALL = function (fn) {
     if (fn === 'getHubData' || fn === 'refreshNow') return buildData().then(function (d) { return JSON.stringify(d); }).catch(function (e) {
       if (e && e.code === 'not-on-list') { gate('nolist'); throw new Error('This email isn\'t on the hub\'s list.'); }
       if (/JWT|token|401|not authenticated/i.test(String(e && e.message))) { gate('email'); }
       throw e;
     });
+    var doer = SUPPLY[fn] || TODO[fn];
+    if (doer) { try { return Promise.resolve(doer.apply(null, arguments[1] || [])); } catch (e) { return Promise.reject(e); } }
     return Promise.reject(new Error((LATER[fn] || 'That') + ' hasn\'t moved to the new hub yet. Use the old hub for it for now.'));
   };
 

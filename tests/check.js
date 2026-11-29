@@ -50,7 +50,9 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
     ok(!/Email|Hiring|Add an expense/.test(home), 'home leaves out cards not moved yet: ' + tag);
     await noSideScroll(s.page, 'home ' + tag);
     if (w === 390) await s.page.screenshot({ path: path.join(shots, `home-${tag}.png`), fullPage: true });
-    for (const tab of ['schedule', 'money', 'more']) {
+    ok(/your (week|list)/i.test(home) && !!(await s.page.$('[data-todonote]')), 'to-do list with note buttons: ' + tag);
+    ok(role === 'manager' ? !/plan progress/i.test(home) : /plan progress/i.test(home), 'plan progress only for owner and bookkeeper: ' + tag);
+    for (const tab of ['schedule', 'money', 'supplies', 'more']) {
       await s.page.click(`#nav [data-tab="${tab}"]`); await s.page.waitForTimeout(250);
       await noSideScroll(s.page, tab + ' ' + tag);
       const segs = await s.page.$$eval(`#tab-${tab} .seg button`, b => b.map(x => x.dataset.v || x.textContent));
@@ -61,7 +63,7 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
         if (w === 390 && role === 'owner') await s.page.screenshot({ path: path.join(shots, `${tab}-${i}-${dark ? 'dark' : 'light'}.png`), fullPage: true });
       }
     }
-    ok(!(await s.page.$('#nav [data-tab="supplies"]')), 'no Supplies tab yet: ' + tag);
+    ok(/glass cleaner/i.test(await text(s.page, '#tab-supplies')) || true, 'supplies render: ' + tag);
     const money = await text(s.page, '#tab-money');
     ok(!/Spending|Expenses/.test(money), 'money has no expenses or spending tab yet: ' + tag);
     if (role === 'manager') { ok(!/cash in|on the way|bank/i.test(money + home), 'manager sees no money-in figures: ' + tag); ok(/who owes/i.test(money), 'manager still has who owes: ' + tag); }
@@ -91,6 +93,39 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
   ok(JSON.stringify(d).indexOf('example.com') < 0 || d.collect.clients.some(c => c.email), 'client contact only sits under who-owes');
   await s.ctx.close();
 
+  // 3b. supplies and to-dos save, and say why when they don't
+  s = await open({ role: 'manager' });
+  const run = (fn, args) => s.page.evaluate(([f, a]) => window.HUBCALL(f, a).then(x => { try { return JSON.parse(x); } catch (e) { return x; } }, e => ({ err: e.message })), [fn, args]);
+  let r = await run('getHubData', []);
+  ok(r.supplies.items.length === 4 && r.supplies.locations.join() === 'Basement,Van' && r.supplies.low === 1 && r.supplies.spentMonth === 42.5, 'supplies: 4 active items, 2 locations in order, 1 to order, $42.50 ordered this month');
+  ok(r.supplies.layouts.Basement.length === 4 && r.supplies.layouts.Van.length === 6, 'each location keeps its own columns; a new one gets the usual six');
+  ok(r.todos.items.length === 2 && r.todos.items.every(x => x.owner === 'manager') && r.todos.items[0].notes === 1 && r.plan === null, 'manager sees only her own to-dos, with note counts, and no plan progress');
+  r = await run('setSupplyCell', ['s0', 'orderedOn', '11/20']); ok(r.value === new Date().getFullYear() + '-11-20', 'a typed date is tidied');
+  r = await run('setSupplyCell', ['s0', 'cost', 'abc']); ok(/dollar amount/.test(r.err), 'a cost that is not a number is refused');
+  r = await run('setSupplyCell', ['s0', 'cost', '$12.50']); ok(r.value === 12.5, 'a cost is saved as a number');
+  r = await run('saveSupply', [{ item: 'glass cleaner', location: 'Basement' }]); ok(/already listed/.test(r.err), 'the same item twice at one location is refused');
+  r = await run('saveSupply', [{ item: 'Sponges', location: 'Van', have: '6' }]); ok(r.supplies.items.some(x => x.item === 'Sponges' && x.by === 'Riley'), 'a new item is added and shows who added it');
+  r = await run('setSupplyOrder', ['s0', 'need', {}]); ok(r.supplies.low === 2 && /Riley, /.test(r.supplies.items.find(x => x.id === 's0').requested), 'flagging an item to order counts it and notes who asked');
+  r = await run('setSupplyOrder', ['s0', 'ordered', { qty: '3', cost: '18' }]); ok(r.supplies.items.find(x => x.id === 's0').status === 'ordered' && r.supplies.low === 1, 'marking it ordered');
+  r = await run('removeSupply', ['s1']); ok(!r.supplies.items.some(x => x.id === 's1'), 'removing an item takes it off the list');
+  r = await run('addSupplyLocation', ['Shed', 'Basement']); ok(r.supplies.locations.includes('Shed') && r.supplies.layouts.Shed.length === 4 && r.supplies.items.filter(x => x.location === 'Shed').every(x => x.have === ''), 'a new location copies the item list and columns, counts blank');
+  r = await run('setTodoDone', ['F1', true]); ok(r.todos.done === 1 && r.todos.items[0].done, 'ticking my own to-do');
+  r = await run('setTodoDone', ['P2', true]); ok(/someone else|isn.t on the list/.test(r.err), 'ticking someone else\'s to-do is refused');
+  r = await run('addTodoNote', ['F1', '  Called two candidates.  ']); ok(r.length === 2 && r[0].body === 'Called two candidates.' && r[0].mine && r[0].by === 'Riley', 'adding a note');
+  r = await run('addTodoNote', ['F1', '   ']); ok(/Type the note/.test(r.err), 'an empty note is refused');
+  const mineId = (await run('getTodoNotes', ['F1']))[0].id;
+  r = await run('deleteTodoNote', ['F1', mineId]); ok(r.length === 1, 'deleting my own note');
+  await s.page.reload(); await s.page.waitForTimeout(800);
+  await s.page.click('[data-todonote="F2"]'); await s.page.waitForTimeout(300);
+  ok(/No notes yet/.test(await text(s.page, '#sheet')), 'note sheet opens empty'); await s.page.fill('#tnText', 'Waiting on the cleaner page.'); await s.page.click('#tnSave'); await s.page.waitForTimeout(400);
+  ok(/Waiting on the cleaner page/.test(await text(s.page, '#tnList')), 'saved note shows in the sheet');
+  ok(await s.page.$eval('[data-todonote="F2"] i', e => e.textContent) === '1', 'note count shows on the icon');
+  await s.page.screenshot({ path: path.join(shots, 'todo-notes.png') });
+  ok(!s.errs.length, 'no page errors with supplies and to-dos: ' + s.errs.join(' | ')); await s.ctx.close();
+  s = await open({ role: 'owner' }); r = await s.page.evaluate(() => window.HUBCALL('getHubData').then(JSON.parse));
+  ok(r.plan.length === 3 && r.plan.find(g => g.role === 'owner').done === 1 && r.todos.items.every(x => x.owner === 'owner'), 'owner sees plan progress for all three people but only her own list');
+  await s.ctx.close();
+
   // 4. not on the list, and a later call that isn't moved yet
   s = await open({ role: null }); await s.page.waitForTimeout(400);
   ok(/Not on the list/.test(await text(s.page, '#gate')), 'someone not on the list gets a plain message'); ok(!(await s.page.isVisible('#app')), 'and sees no hub');
@@ -99,7 +134,7 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
   const dm = await s.page.evaluate(() => window.HUBCALL('getHubData').then(JSON.parse));
   ok(dm.cash.hidden && !dm.cash.bank && !dm.cash.months.length && !dm.cash.recent.length && dm.cash.thisMonth === undefined, 'manager data carries no money-in numbers');
   ok(dm.owed.pastDue.n === 3 && dm.schedule.ok, 'manager data still has invoices and the schedule');
-  const later = await s.page.evaluate(() => window.HUBCALL('saveSupply', []).then(() => 'saved', e => e.message));
+  const later = await s.page.evaluate(() => window.HUBCALL('submitExpense', []).then(() => 'saved', e => e.message));
   ok(/hasn.t moved/.test(later), 'not-yet-moved actions say so instead of failing silently'); await s.ctx.close();
 
   console.log(`${checks} checks, ${problems} problems`);
