@@ -521,6 +521,8 @@ button.updbar{border:0;font:inherit;text-align:left;cursor:pointer}
 body.cleaner #nav,body.cleaner #toptabs,body.cleaner #bellBtn,body.cleaner #askBtn,body.cleaner #chatBtn,body.cleaner #refreshBtn{display:none}
 body.cleaner .tab{display:none} body.cleaner #tab-overview{display:block}
 .seg[data-seg="money"] button,.seg[data-seg="more"] button,.seg[data-seg="schedule"] button{padding-left:5px;padding-right:5px;font-size:13.5px;white-space:nowrap;min-width:0}
+.hot{background:var(--warn-bg);border-left:4px solid var(--warn);border-radius:10px;padding:9px 12px;margin:8px 0 2px;font-size:14.5px;line-height:1.45;color:var(--tp-ink)}
+.hot>b{display:block;font-size:11px;letter-spacing:.7px;text-transform:uppercase;color:var(--warn);margin-bottom:2px} .hot span{display:block;color:var(--tp-ink)} .hot span i{font-style:normal;font-weight:700}
 a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none} a.tp-hbtn[hidden]{display:none}
 #bellBtn{position:relative}
 .hbadge{position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;padding:0 5px;border-radius:99px;background:#E5484D;color:#fff;font:700 11px/18px var(--tp-font);text-align:center}
@@ -683,6 +685,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     var su = d.supplies = d.supplies || {}; su.items = su.items || []; su.locations = su.locations || []; su.low = su.low || 0; su.spentMonth = su.spentMonth || 0; su.layouts = su.layouts || {}; su.items.forEach(function (x) { if (x.have == null) x.have = x.qty != null ? (x.qty + ' ' + (x.unit || '')).trim() : ''; x.status = x.status || ''; if (x.cost === undefined) x.cost = null; });
     if (d.todos && !d.todos.items) d.todos = null;
     if (d.todos) { d.todos.asked = d.todos.asked || []; d.todos.team = d.todos.team || []; }
+    d.hot = d.hot || {};
     d.notices = d.notices || { items: [], unseen: 0, kinds: [] };
     if (d.team) d.team.officeTeam = d.team.officeTeam || [];
     d.team = d.team || { officeTeam: [], cleaners: [], conflicts: [], open: 0, days: [], offers: { week: '', rows: [], notUp: 0, waiting: 0, accepted: 0, declined: 0, conflict: 0 }, applicants: [] };
@@ -763,9 +766,12 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     }).join(', ');
   }
   function timebox(v) { var p = String(v.time || '').split(' '); return p.length === 2 && /\d/.test(p[0]) ? '<span class="timebox"><b>' + esc(p[0]) + '</b>' + esc(p[1]) + '</span>' : '<span class="timebox"><b>Any</b>time</span>'; }
+  /* Hot zones: what's different about this home. Shown wherever someone is about to go clean it. */
+  var HOT = { every: 'Every visit', skip: 'Skip', careful: 'Careful', access: 'Getting in', products: 'Products', pets: 'Pets', other: 'Note' };
+  function hotBox(list, title) { return list && list.length ? '<div class="hot"><b>' + esc(title || 'Hot zones for this home') + '</b>' + list.map(function (h) { return '<span><i>' + esc(HOT[h.tag] || 'Note') + ':</i> ' + esc(h.note) + '</span>'; }).join('') + '</div>' : ''; }
   function visitRow(v) {
     return row({ tile: timebox(v), title: esc(v.client || v.title || 'Visit'), sub: dots([v.endTime ? 'until ' + esc(v.endTime) : '', esc(v.title || '')]), sub2: crewText(v), href: v.url,
-      below: v.late ? pill('Not marked done', 'warn') : '', right: v.done ? pill('Done', 'ok') : '' });
+      below: (v.late ? pill('Not marked done', 'warn') : '') + hotBox(D.hot[v.cid]), right: v.done ? pill('Done', 'ok') : '' });
   }
   function lateRow(v) {
     return row({ tile: tile('clock', 'tp-amber'), title: esc(v.client || v.title || 'Visit'), sub: dots([fmtDate(v.day, { weekday: 'short', month: 'short', day: 'numeric' }), esc(v.time)]), sub2: crewText(v), href: v.url });
@@ -1111,7 +1117,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     var M = D.mine, now = M.jobs.filter(function (j) { return !j.next; }), next = M.jobs.filter(function (j) { return j.next; }), waiting = next.filter(function (j) { return j.offer === 'waiting'; }).length;
     var job = function (j) { var st = OFFER[j.offer];
       return '<div class="jobcard"><b>' + esc(j.dayText) + ', ' + esc(j.time) + (j.endTime ? ' to ' + esc(j.endTime) : '') + '</b><span>' + esc(j.client) + (j.what ? ' · ' + esc(j.what) : '') + '</span>' + (j.address ? '<span>' + esc(j.address) + '</span>' : '') +
-        (j.crew.length > 1 ? '<span>With ' + esc(j.crew.join(', ')) + '</span>' : '') + (j.notes ? '<span>' + esc(j.notes) + '</span>' : '') + (j.done ? '<span>' + pill('Done', 'ok') + '</span>' : '') +
+        hotBox(j.hot) + (j.crew.length > 1 ? '<span>With ' + esc(j.crew.join(', ')) + '</span>' : '') + (j.notes ? '<span>' + esc(j.notes) + '</span>' : '') + (j.done ? '<span>' + pill('Done', 'ok') + '</span>' : '') +
         (j.offer ? (j.offer === 'waiting' ? '' : '<span style="margin-top:6px">' + pill(j.offer === 'accepted' ? 'You accepted' : j.offer === 'declined' ? 'You declined' : 'You reported a conflict', st[1]) + (j.offerNote ? ' ' + esc(j.offerNote) : '') + '</span>') +
           '<div class="acts"><button type="button" class="tp-btn tp-sm' + (j.offer === 'accepted' ? '' : ' tp-ghost') + '" data-offer="accepted" data-visit="' + esc(j.id) + '">Accept</button><button type="button" class="tp-btn tp-sm tp-ghost" data-offer="declined" data-visit="' + esc(j.id) + '">Decline</button><button type="button" class="tp-btn tp-sm tp-ghost" data-offer="conflict" data-visit="' + esc(j.id) + '">I have a conflict</button></div>' : '') + '</div>'; };
     $('#tab-overview').innerHTML = '<div class="tp-overlap" style="height:1px"></div><div style="margin-top:26px">' + (err ? '<div class="tp-err" role="alert">' + esc(err) + '</div>' : '') +
@@ -1917,7 +1923,8 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
   function clientRows() {
     var q = clientQ.trim().toLowerCase();
     return CLIENTS.filter(function (c) {
-      if (q) return (c.name + ' ' + c.company + ' ' + c.address + ' ' + c.phone + ' ' + c.email + ' ' + c.lastCrew.join(' ')).toLowerCase().indexOf(q) >= 0;
+      if (q) return (c.name + ' ' + c.company + ' ' + c.address + ' ' + c.phone + ' ' + c.email + ' ' + c.lastCrew.join(' ') + ' ' + (D.hot[c.id] || []).map(function (h) { return HOT[h.tag] + ' ' + h.note; }).join(' ')).toLowerCase().indexOf(q) >= 0;
+      if (clientKind === 'hot') return !!D.hot[c.id] && c.kind !== 'archived';
       return clientKind === 'all' ? c.kind !== 'archived' : clientKind === 'owes' ? c.owes > 0 : c.kind === clientKind;
     });
   }
@@ -1925,7 +1932,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     var first = function (a) { return a.map(function (n) { return n.split(' ')[0]; }).join(', '); };
     return row({ tile: tile(initial(c.name), c.pastDue ? 'tp-red' : c.kind === 'active' ? '' : 'tp-plain'), title: esc(c.name),
       sub: dots([esc(c.address), c.phone ? esc(c.phone) : '']),
-      sub2: dots([c.last ? 'Last ' + fmtDate(c.last) + (c.lastCrew.length ? ' (' + esc(first(c.lastCrew)) + ')' : '') : '', c.next ? 'next ' + fmtDate(c.next) : '', esc(c.often)]),
+      sub2: dots([c.last ? 'Last ' + fmtDate(c.last) + (c.lastCrew.length ? ' (' + esc(first(c.lastCrew)) + ')' : '') : '', c.next ? 'next ' + fmtDate(c.next) : '', esc(c.often), D.hot[c.id] ? '<em class="warntxt" style="font-style:normal">' + plural(D.hot[c.id].length, 'hot zone') + '</em>' : '']),
       right: '<span class="rt">' + (c.price ? amt(c.price) : '') + (c.owes ? pill('Owes ' + money(c.owes), c.pastDue ? 'bad' : 'warn') : '') + '</span>', attrs: 'data-clientid="' + esc(c.id) + '"' });
   }
   function drawClientList() {
@@ -1937,8 +1944,8 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     var el = $('#tab-clients'); if (!el) return;
     if (!CLIENTS) { el.innerHTML = '<div class="tp-overlap" style="height:1px"></div><div class="glass" style="margin-top:30px">' + (clientErr ? empty(clientErr, '<div><button type="button" class="tp-btn" data-clientretry>Try again</button></div>') : TP.loading('Loading clients…')) + '</div>'; if (!clientErr && tab === 'clients') loadClients(); return; }
     var n = function (k) { return CLIENTS.filter(function (c) { return k === 'owes' ? c.owes > 0 : c.kind === k; }).length; };
-    el.innerHTML = '<div class="tp-overlap" style="height:1px"></div><div style="margin-top:30px"><input class="tp-input" id="clientQ" type="search" placeholder="Search name, address, phone or cleaner" value="' + esc(clientQ) + '" autocomplete="off"></div>' +
-      '<div class="chips" style="margin:12px 0 2px">' + [['active', 'Active', n('active')], ['past', 'Not lately', n('past')], ['lead', 'Leads', n('lead')], ['owes', 'Owes', n('owes')], ['all', 'All', CLIENTS.filter(function (c) { return c.kind !== 'archived'; }).length]]
+    el.innerHTML = '<div class="tp-overlap" style="height:1px"></div><div style="margin-top:30px"><input class="tp-input" id="clientQ" type="search" placeholder="Search name, address, phone, cleaner or hot zone" value="' + esc(clientQ) + '" autocomplete="off"></div>' +
+      '<div class="chips" style="margin:12px 0 2px">' + [['active', 'Active', n('active')], ['past', 'Not lately', n('past')], ['lead', 'Leads', n('lead')], ['owes', 'Owes', n('owes')], ['hot', 'Hot zones', CLIENTS.filter(function (c) { return D.hot[c.id] && c.kind !== 'archived'; }).length], ['all', 'All', CLIENTS.filter(function (c) { return c.kind !== 'archived'; }).length]]
         .map(function (k) { return '<button type="button" class="chip' + (clientKind === k[0] && !clientQ ? ' on' : '') + '" data-clientkind="' + k[0] + '">' + k[1] + ' ' + k[2] + '</button>'; }).join('') + '</div>' +
       '<div class="tp-sect"><span>Clients</span><span class="cnt" id="clientCount"></span></div><div class="glass" id="clientList"></div>' +
       '<div class="note free">From Jobber, refreshed every 10 minutes. Price is the usual amount of the last few cleans. "Active" means a clean in the last 90 days or one coming up. Edit clients in Jobber.</div>';
@@ -1952,7 +1959,17 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       (c.phone ? '<div class="kv"><span>Phone</span><b><a href="tel:' + esc(c.phone.replace(/[^\d+]/g, '')) + '">' + esc(c.phone) + '</a></b></div>' : '') + (c.email ? '<div class="kv"><span>Email</span><b>' + esc(c.email) + '</b></div>' : '') +
       (c.owes ? '<div class="kv"><span>Owes</span><b class="num' + (c.pastDue ? ' badtxt' : '') + '">' + money(c.owes, true) + (c.pastDue ? ' (' + money(c.pastDue, true) + ' past due)' : '') + '</b></div>' : '') + '</div>';
     var foot = '<div class="acts">' + (c.url ? '<a class="tp-btn tp-ghost" href="' + esc(safeUrl(c.url)) + '" target="_blank" rel="noopener">Open in Jobber</a>' : '') + '<button type="button" class="tp-btn" data-close>Done</button></div>';
-    TG.sheet(head + TP.loading('Loading visits…') + foot);
+    var hz = D.hot[c.id] || [];
+    head += '<div class="tp-sect" style="margin-top:16px"><span>Hot zones</span><span class="cnt">' + (hz.length || '') + '</span></div><p class="muted small" style="margin:0 0 6px">What\'s different about this home, beyond a normal clean. Cleaners see these on the job.</p>' +
+      hz.map(function (h) { return '<div class="tp-row static" style="padding:8px 0"><span class="tp-t"><b>' + esc(HOT[h.tag] || 'Note') + '</b><span>' + esc(h.note) + '</span></span><button type="button" class="tp-btn tp-sm tp-ghost" data-hotdel="' + esc(h.id) + '">Remove</button></div>'; }).join('') +
+      '<div class="fgrid" style="grid-template-columns:minmax(0,2fr) minmax(0,3fr);margin-top:4px"><select class="tp-input" id="hzTag" aria-label="Kind of note">' + Object.keys(HOT).map(function (k) { return '<option value="' + k + '">' + HOT[k] + '</option>'; }).join('') + '</select><input class="tp-input" id="hzNote" maxlength="160" placeholder="No upstairs" aria-label="The note"></div>' +
+      '<div class="tp-err" id="hzErr" role="alert" hidden></div><div class="acts" style="margin-top:10px"><button type="button" class="tp-btn tp-ghost" id="hzAdd">Add a hot zone</button></div>';
+    var wireHot = function () {
+      var fail = function (x) { var e = $('#hzErr'); if (e) { e.hidden = false; e.textContent = (x && x.message) || 'That didn\'t save.'; } };
+      if ($('#hzAdd')) $('#hzAdd').addEventListener('click', function () { var b = this; b.disabled = true; load('addHot', [c.id, c.name, $('#hzTag').value, $('#hzNote').value]).then(function () { openClientPage(id); TG.toast('Added. Cleaners will see it on the job.'); }).catch(function (x) { b.disabled = false; fail(x); }); });
+      $$('#sheet [data-hotdel]').forEach(function (b) { b.addEventListener('click', function () { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again'; return; } b.disabled = true; load('removeHot', [b.dataset.hotdel]).then(function () { openClientPage(id); }).catch(fail); }); });
+    };
+    TG.sheet(head + TP.loading('Loading visits…') + foot); wireHot();
     call('getClient', [id]).then(function (j) {
       var d = JSON.parse(j), up = d.visits.filter(function (v) { return v.upcoming; }).reverse(), past = d.visits.filter(function (v) { return !v.upcoming; });
       var vrow = function (v) {
@@ -1961,8 +1978,8 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
           right: '<span class="rt">' + (v.price ? amt(v.price) : '') + (v.upcoming ? '' : v.done ? pill('Done', 'ok') : pill('Not marked done', 'warn')) + '</span>', href: v.invUrl || '' });
       };
       TG.sheet(head + (up.length ? '<div class="tp-sect" style="margin-top:16px"><span>Coming up</span><span class="cnt">' + up.length + '</span></div><div class="glass" style="box-shadow:none">' + list(up, vrow, { max: 4 }) + '</div>' : '') +
-        '<div class="tp-sect" style="margin-top:16px"><span>Past cleans</span><span class="cnt">' + past.length + (d.visits.length >= 80 ? '+' : '') + '</span></div><div class="glass" style="box-shadow:none">' + list(past, vrow, { max: 8, empty: 'No past cleans in the hub\'s copy.' }) + '</div>' + foot);
-    }).catch(function (e) { TG.sheet(head + empty((e && e.message) || 'Visits didn\'t load.') + foot); });
+        '<div class="tp-sect" style="margin-top:16px"><span>Past cleans</span><span class="cnt">' + past.length + (d.visits.length >= 80 ? '+' : '') + '</span></div><div class="glass" style="box-shadow:none">' + list(past, vrow, { max: 8, empty: 'No past cleans in the hub\'s copy.' }) + '</div>' + foot); wireHot();
+    }).catch(function (e) { TG.sheet(head + empty((e && e.message) || 'Visits didn\'t load.') + foot); wireHot(); });
   }
 
   /* ---------- Leads ---------- */

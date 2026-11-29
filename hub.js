@@ -7,7 +7,7 @@
     url: 'https://gshpvmuwjpgzmxjqiewp.supabase.co',
     key: 'sb_publishable_fVMD-KLmh2KqUX6t446dCQ_-SAspNaR',
     tz: 'America/New_York',
-    version: '2026.11.29.3',
+    version: '2026.11.29.4',
     graceMin: 10,
     answerBy: 'Thursday at 6 PM',   // when the office would like job offers answered by
     showArrivals: true,  // first clock-in against the visit's start time. Information for the office, not a score sent to anyone.
@@ -110,7 +110,7 @@
     var items = visits.filter(function (v) { return v.start_at; }).map(function (v) {
       var end = v.end_at ? new Date(v.end_at) : null;
       return { day: ymd(new Date(v.start_at)), time: v.all_day ? 'Any time' : clock(new Date(v.start_at)), endTime: (!v.all_day && end) ? clock(end) : '',
-        start: v.start_at, client: v.client_name || '', title: v.title || v.job_title || '', num: v.job_number, url: v.job_web_uri || '',
+        start: v.start_at, cid: v.client_id || '', client: v.client_name || '', title: v.title || v.job_title || '', num: v.job_number, url: v.job_web_uri || '',
         crew: (v.assigned_names || []).filter(String), done: !!v.is_complete, arrivals: arrivals(v, entries, now), late: !!(!v.is_complete && end && end < now) };
     }).sort(function (a, b) { return time(a.start) - time(b.start); });
     var upcoming = items.filter(function (i) { return i.day >= todayKey; }), byDay = {};
@@ -193,7 +193,7 @@
       ask(sb.from('jobber_requests').select('title,status,client_name,contact_name,source,created_at,web_uri').limit(200), 'Requests'),
       ask(sb.from('jobber_quotes').select('quote_number,title,status,client_name,sent_at,created_at,web_uri').in('status', ['awaiting_response', 'changes_requested', 'draft']).limit(200), 'Quotes'),
       ask(sb.from('jobber_clients').select('name,lead_source,created_at,web_uri').eq('is_lead', true).not('is_archived', 'is', true).gte('created_at', iso(new Date(now.getTime() - 60 * DAY))).limit(100), 'Leads'),
-      ask(sb.from('jobber_visits').select('id,title,start_at,end_at,all_day,is_complete,client_name,job_number,job_title,job_web_uri,assigned_names,time_entry_ids').gte('start_at', iso(addDays(today0, -7))).lt('start_at', iso(addDays(today0, 8))).order('start_at').limit(1000), 'The schedule'),
+      ask(sb.from('jobber_visits').select('id,title,start_at,end_at,all_day,is_complete,client_id,client_name,job_number,job_title,job_web_uri,assigned_names,time_entry_ids').gte('start_at', iso(addDays(today0, -7))).lt('start_at', iso(addDays(today0, 8))).order('start_at').limit(1000), 'The schedule'),
       ask(sb.from('jobber_time_entries').select('id,start_at,end_at,seconds,approved,ticking,user_name,job_number').gte('start_at', iso(addDays(mon, -7))).lt('start_at', iso(addDays(mon, 7))).limit(1000), 'Time entries'),
       ask(sb.rpc('jobber_sync_status'), 'The Jobber status'),
       ask(sb.from('supplies').select('*').eq('active', true).order('item').limit(3000), 'Supplies'),
@@ -261,6 +261,7 @@
         D.todos = td.mine; D.plan = td.plan;
         PREFS = r[19][0] || { notify: {}, seen: [], push: {} };
         r[20].forEach(function (x) { if (x.key === 'chat_url' && /^https:\/\//.test(String(x.value))) D.chatUrl = String(x.value); });
+        D.hot = {}; r[29].forEach(function (h) { (D.hot[h.client_id] = D.hot[h.client_id] || []).push({ id: h.id, tag: h.tag, note: h.note }); });
         LAST = D;
         D.team = teamSection(r[21], r[22], r[23], r[24], r[25], r[26], r[27], team, now, r[28]);
         D.notices = noticesSection(D, td.all, r[18], me, team, now);
@@ -873,7 +874,8 @@
       ask(sb.from('offers').select('visit_id,person_id,week,status,note,answered_at').gte('week', ymd(startOfWeek(now))).limit(2000), 'Job offers'),
       ask(sb.from('visit_overrides').select('visit_id,person_id,reason,by,at').gte('at', addDays(today0, -30).toISOString()).limit(1000), 'Schedule notes'),
       ask(sb.from('applicants').select('*').order('created_at', { ascending: false }).limit(500), 'Hiring'),
-      ask(sb.rpc('team_office'), 'The office team')];
+      ask(sb.rpc('team_office'), 'The office team'),
+      ask(sb.from('client_hot').select('id,client_id,tag,note').eq('active', true).order('created_at').limit(5000), 'Hot zones')];
   }
   var TEAMFN = {
     saveCleaner: function (f) {
@@ -936,12 +938,13 @@
   /* What a cleaner sees: their own jobs, their offers, their open days and unavailable dates. Nothing about money or other people. */
   function cleanerData(me, now) {
     return Promise.all([ask(sb.rpc('my_jobs'), 'Your jobs'), ask(sb.from('offers').select('visit_id,status,note,week,answered_at').limit(500), 'Your job offers'),
-      ask(sb.from('availability').select('days,hours_wanted,note').limit(1), 'Your open days'), ask(sb.from('unavailable').select('id,from_date,to_date,from_time,to_time,note').gte('to_date', ymd(now)).order('from_date').limit(200), 'Your unavailable dates')]).then(function (r) {
+      ask(sb.from('availability').select('days,hours_wanted,note').limit(1), 'Your open days'), ask(sb.from('unavailable').select('id,from_date,to_date,from_time,to_time,note').gte('to_date', ymd(now)).order('from_date').limit(200), 'Your unavailable dates'), ask(sb.rpc('my_hot'), 'Notes for your jobs')]).then(function (r) {
+      var hot = {}; r[4].forEach(function (h) { (hot[h.visit_id] = hot[h.visit_id] || []).push({ tag: h.tag, note: h.note }); });
       var off = {}; r[1].forEach(function (o) { off[o.visit_id] = o; });
       var a = r[2][0] || {}, nextMon = addDays(startOfWeek(now), 7).getTime(), afterMon = addDays(startOfWeek(now), 14).getTime();
       var jobs = r[0].filter(function (v) { return time(v.start_at) < afterMon; }).map(function (v) { var o = off[v.id], st = new Date(v.start_at);
         return { id: v.id, day: ymd(st), dayText: shortDay(ymd(st)), time: v.all_day ? 'Any time' : clock(st), endTime: v.all_day || !v.end_at ? '' : clock(new Date(v.end_at)), client: v.client_name || '', what: v.title || '', address: [v.street, v.city].filter(Boolean).join(', '),
-          notes: v.instructions || '', crew: (v.crew || []).filter(String), done: !!v.is_complete, next: st.getTime() >= nextMon, offer: o ? o.status : '', offerNote: o ? o.note : '' }; });
+          notes: v.instructions || '', hot: hot[v.id] || [], crew: (v.crew || []).filter(String), done: !!v.is_complete, next: st.getTime() >= nextMon, offer: o ? o.status : '', offerNote: o ? o.note : '' }; });
       return { updated: now.toISOString(), built: CFG.version, version: CFG.version, me: { name: me.name, role: 'cleaner', cleaner: true },
         mine: { id: me.id, jobs: jobs, days: cleanDays(a.days), hoursWanted: a.hours_wanted == null ? '' : a.hours_wanted, note: a.note || '', unavailable: r[3].map(unavView), answerBy: CFG.answerBy,
           waiting: jobs.filter(function (j) { return j.offer === 'waiting'; }).length } };
@@ -1085,6 +1088,15 @@
     undoOutreach: function (id) { return sb.from('outreach').delete().eq('id', String(id)).select('id').then(function (r) { saved(r, 'That mark was already taken back.'); }).then(OUTFN.getOutreach); },
     seeFeedback: function () { return sb.from('feedback').update({ seen: true }).eq('seen', false).select('id').then(function (r) { saved(r); return '{"ok":true}'; }); },
   };
+  /* Hot zones: what's different about a client's home. The office team writes them; cleaners see them on their own jobs. */
+  var HOT_TAGS = ['every', 'skip', 'careful', 'access', 'products', 'pets', 'other'];
+  var HOTFN = {
+    addHot: function (clientId, name, tag, note) {
+      note = clean(note, 160); if (!note) throw new Error('Type the note first.');
+      return sb.from('client_hot').insert({ client_id: String(clientId), client_name: clean(name, 120), tag: HOT_TAGS.indexOf(tag) >= 0 ? tag : 'other', note: note }).select('id').then(function (r) { saved(r); }).then(fresh);
+    },
+    removeHot: function (id) { return sb.from('client_hot').update({ active: false }).eq('id', String(id)).select('id').then(function (r) { saved(r, 'That note was already removed.'); }).then(fresh); },
+  };
   var PLANFN = {
     getJobHours: function () { return jobHours().then(JSON.stringify); },
     getPlan: function () { return loadPlan().then(JSON.stringify); },
@@ -1111,7 +1123,7 @@
       if (/JWT|token|401|not authenticated/i.test(String(e && e.message))) { gate('email'); }
       throw e;
     });
-    var doer = SUPPLY[fn] || TODO[fn] || SPEND[fn] || CLIENT[fn] || NOTICE[fn] || ASSIST[fn] || PUSH[fn] || TEAMFN[fn] || BANKLINK[fn] || PLANFN[fn] || OUTFN[fn];
+    var doer = SUPPLY[fn] || TODO[fn] || SPEND[fn] || CLIENT[fn] || NOTICE[fn] || ASSIST[fn] || PUSH[fn] || TEAMFN[fn] || BANKLINK[fn] || PLANFN[fn] || OUTFN[fn] || HOTFN[fn];
     if (doer) { try { return Promise.resolve(doer.apply(null, arguments[1] || [])); } catch (e) { return Promise.reject(e); } }
     return Promise.reject(new Error((LATER[fn] || 'That') + ' hasn\'t moved to the new hub yet. Use the old hub for it for now.'));
   };

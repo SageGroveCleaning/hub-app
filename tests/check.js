@@ -254,6 +254,24 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
   s = await open({ role: 'manager' }); ok(!(await s.page.$('#tab-money .seg [data-v="plan"]')), 'the manager has no Plan tab'); const mp = await s.page.evaluate(() => window.HUBCALL('getBankLink', []).then(JSON.parse)); ok(mp.linked === false, 'and can\'t see the bank link');
   await s.page.click('#nav [data-tab="supplies"]'); await s.page.waitForTimeout(300); const stick = await s.page.$eval('.suptab thead th', e => getComputedStyle(e).position); ok(stick === 'sticky' && await s.page.isVisible('.suptab .prodname'), 'supplies grid: the heading row stays put and product names wrap on a phone'); await s.page.screenshot({ path: path.join(shots, 'supplies-grid.png') }); await s.ctx.close();
 
+  // hot zones: what's different about a home, written by the office, shown to whoever is going to clean it
+  s = await open({ role: 'manager' });
+  const runH = (fn, args) => s.page.evaluate(([f, a]) => window.HUBCALL(f, a).then(x => { try { return JSON.parse(x); } catch (e) { return x; } }, e => ({ err: e.message })), [fn, args]);
+  let hz = await runH('getHubData', []); ok(hz.hot.c4.length === 2 && hz.hot.c4[0].note === 'No upstairs' && hz.schedule.days[0].visits.every(v => 'cid' in v), 'hot zones load per client, and schedule visits know their client');
+  if (new Date().getDay() !== 0) ok(/Hot zones for this home/i.test(await text(s.page, '#tab-overview')) && /Skip:\s*No upstairs/.test(await text(s.page, '#tab-overview')), 'today\'s visit on Home shows that home\'s hot zones');
+  hz = await runH('addHot', ['c4', 'The Okafor Family', 'pets', '  ']); ok(/Type the note/.test(hz.err), 'an empty hot zone is refused');
+  hz = await runH('addHot', ['c4', 'The Okafor Family', 'pets', 'Dog in the back room']); ok(hz.hot.c4.length === 3 && hz.hot.c4[2].tag === 'pets', 'a hot zone is added to the client');
+  hz = await runH('removeHot', ['h1']); ok(hz.hot.c4.length === 2 && !hz.hot.c4.some(h => h.note === 'No upstairs'), 'a hot zone can be removed');
+  await s.page.reload(); await s.page.waitForTimeout(800); await s.page.click('#nav [data-tab="clients"]'); await s.page.waitForTimeout(600);
+  await s.page.fill('#clientQ', 'upstairs'); await s.page.waitForTimeout(150); ok(/okafor/i.test(await text(s.page, '#clientList')) && /2 hot zones/.test(await text(s.page, '#clientList')), 'searching clients by a hot zone\'s words finds the home');
+  await s.page.fill('#clientQ', ''); await s.page.click('[data-clientkind="hot"]'); await s.page.waitForTimeout(150); ok(/okafor/i.test(await text(s.page, '#clientList')) && !/dana newlead/i.test(await text(s.page, '#clientList')), 'the Hot zones filter lists only homes that have them');
+  await s.page.click('#clientList [data-clientid="c4"]'); await s.page.waitForTimeout(500); ok(/Bleach the shower/.test(await text(s.page, '#sheet')) && await s.page.isVisible('#hzAdd'), 'the client sheet lists hot zones with a way to add one');
+  await s.page.selectOption('#hzTag', 'careful'); await s.page.fill('#hzNote', 'Glass table in the den'); await s.page.click('#hzAdd'); await s.page.waitForTimeout(700);
+  ok(/Careful/.test(await text(s.page, '#sheet')) && /Glass table in the den/.test(await text(s.page, '#sheet')), 'adding from the sheet shows it right away'); await s.page.screenshot({ path: path.join(shots, 'hot-zones-client.png') });
+  ok(!s.errs.length, 'no page errors with hot zones: ' + s.errs.join(' | ')); await s.ctx.close();
+  s = await open({ role: 'cleaner' }); const hc = await text(s.page, '#tab-overview .jobcard'); ok(/hot zones for this home/i.test(hc) && /Skip:\s*No upstairs/.test(hc) && /Every visit:\s*Bleach the shower/.test(hc), 'a cleaner sees the hot zones on their own job card');
+  await s.page.screenshot({ path: path.join(shots, 'hot-zones-cleaner.png'), clip: { x: 0, y: 150, width: 390, height: 420 } }); await s.ctx.close();
+
   // reach out: who to text, with the message ready; and the public feedback page
   s = await open({ role: 'manager' });
   const ro = await s.page.evaluate(() => window.HUBCALL('getOutreach', []).then(JSON.parse));

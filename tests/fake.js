@@ -59,6 +59,7 @@ window.HUBFAKE = (function () {
         add('out', d + '15', 'CASH APP*SAM M 0' + m, 1000, 'Cleaner pay', 'Cash App payments'); add('out', d + '15', 'CASH APP*SAM M 1' + m, 1000, 'Cleaner pay', 'Cash App payments'); });
       add('out', '2026-10-20', 'MYSTERY VENDOR 123', 62.54, 'Unknown', 'Unknown charge', '', 'Ask the owner'); add('in', '2026-09-08', 'TRANSFER FROM SAVINGS', 300, 'Owner money in', 'Owner transfer in'); return out; })(),
     outreach: [{ id: 'o1', client_id: 'c6', client_name: 'Asked Already', kind: 'review', at: at(-2), ref: 'aaaaaaaaaaaa', by: 'c' }], feedback: [{ id: 'f1', at: at(-1), ref: null, client_id: null, client_name: '', name: 'Lee', rating: 5, comments: 'Spotless kitchen.', share_ok: true, seen: false }],
+    client_hot: [{ id: 'h1', client_id: 'c4', tag: 'skip', note: 'No upstairs', active: true, created_at: at(-5) }, { id: 'h2', client_id: 'c4', tag: 'every', note: 'Bleach the shower', active: true, created_at: at(-4) }],
     officeJobber: {}, debts: [{ id: 'd1', lender: 'Made-up Capital', kind: 'Advance', original: 15000, balance: 9000, payment: 300, payment_every: 'week', due_day: '', notes: '', active: true, updated_at: at(-3) }], money_settings: [],
     bank_rules: [], person_prefs: [], push_subs: [], visit_overrides: [], applicants: [],
     people: [{ id: 'd', name: 'Jamie', email: 'jamie@example.com', phone: '555-0199', jobber_name: 'Alex Sample', role: 'cleaner', active: true, user_id: 'u1' }, { id: 'e', name: 'Robin', email: 'robin@example.com', phone: '', jobber_name: '', role: 'cleaner', active: true, user_id: null }],
@@ -107,6 +108,7 @@ window.HUBFAKE = (function () {
         if (tb === 'unavailable' || tb === 'applicants') r = Object.assign({ id: tb.slice(0, 2) + (++seq), created_at: new Date().toISOString(), checkin_done: false, standards_signed: null, checkin_date: null }, r);
         if (tb === 'debts') r = Object.assign({ id: 'debt' + (++seq), active: true, updated_at: new Date().toISOString() }, r);
         if (tb === 'outreach') r = Object.assign({ id: 'out' + (++seq), at: new Date().toISOString() }, r);
+        if (tb === 'client_hot') r = Object.assign({ id: 'hot' + (++seq), active: true, created_at: new Date().toISOString() }, r);
         if (tb === 'offers') r = Object.assign({ status: 'waiting', note: '', answered_at: null }, r);
         var hit = op.t === 'upsert' ? T.filter(function (x) { return op.keys.every(function (k) { return x[k] === r[k]; }); })[0] : null;
         if (hit) { if (!op.ignore) Object.assign(hit, r); out.push(hit); } else { T.push(r); out.push(r); }
@@ -140,6 +142,7 @@ window.HUBFAKE = (function () {
       if (name === 'bank_link_status') return ok(money() && DB.link ? [DB.link] : []);
       if (name === 'team_office') return ok(staff() ? [{ id: 'a', name: 'Morgan', role: 'owner', jobber_name: DB.officeJobber.a || '' }, { id: 'b', name: 'Casey', role: 'bookkeeper', jobber_name: DB.officeJobber.b || '' }, { id: 'c', name: 'Riley', role: 'manager', jobber_name: DB.officeJobber.c || '' }] : []);
       if (name === 'set_jobber_name') { DB.officeJobber[a.p_person] = a.p_name; return ok(null); }
+      if (name === 'my_hot') { var hv = []; if (role === 'cleaner') DB.jobber_visits.forEach(function (x) { if (x.assigned_names.indexOf('Alex Sample') >= 0) DB.client_hot.forEach(function (h) { if (h.active && h.client_id === x.client_id) hv.push({ visit_id: x.id, tag: h.tag, note: h.note }); }); }); return ok(hv); }
       if (name === 'jobber_names') return ok(staff() ? people.map(function (n) { return { name: n }; }) : []);
       if (name === 'team_names') return ok(role ? [{ id: 'a', name: 'Morgan', role: 'owner' }, { id: 'b', name: 'Casey', role: 'bookkeeper' }, { id: 'c', name: 'Riley', role: 'manager' }] : []);
       if (name === 'hub_cash_months') { var out = [], d = new Date(); for (var i = 11; i >= 0; i--) { var m = new Date(d.getFullYear(), d.getMonth() - i, 15); out.push({ month: m.getFullYear() + '-' + ('0' + (m.getMonth() + 1)).slice(-2), total: staff() ? 9000 + ((i * 1371) % 4200) : 0 }); } return ok(out); }
