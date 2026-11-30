@@ -573,11 +573,11 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
 <div id="gate" hidden></div>
 
 <script src="vendor/supabase.js"></script>
-<script src="hub.js?v=2026.11.29.4"></script>
+<script src="hub.js?v=2026.11.29.5"></script>
 <script>
 (function () {
   'use strict';
-  var PAGE_VERSION = '2026.11.29.4';
+  var PAGE_VERSION = '2026.11.29.5';
   var D = null;
 
   /* ---------- small helpers ---------- */
@@ -1537,7 +1537,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       else html += '<div class="cols two"><div>' + sect('This week', '', h.thisWeek.total.toFixed(2) + ' hrs') + '<div class="glass">' + hoursList(h.thisWeek, 'No time logged yet this week.') +
           (h.clockedIn.length ? '<div class="note" style="border-top:1px solid var(--tp-line)">Clocked in now: ' + esc(h.clockedIn.join(', ')) + '.</div>' : '') + '</div></div>' +
         '<div>' + sect('Last week', '', h.lastWeek.total.toFixed(2) + ' hrs') + '<div class="glass">' + hoursList(h.lastWeek, 'No time logged last week.') +
-          (h.lastWeek.unapproved ? '<div class="note" style="border-top:1px solid var(--tp-line)"><b class="badtxt">' + plural(h.lastWeek.unapproved, 'entry', 'entries') + ' not approved.</b> Approve them in Jobber before running payroll.</div>' : '') + '</div></div></div>' +
+          (h.lastWeek.unapproved ? '<div class="note" style="border-top:1px solid var(--tp-line)"><b class="badtxt">' + plural(h.lastWeek.unapproved, 'entry', 'entries') + ' not approved.</b> Approve them in Jobber before paying cleaners.</div>' : '') + '</div></div></div>' +
         '<div class="note free">From Jobber time sheets, Monday to Sunday. A timer that\'s still running counts up to now.</div>';
     }
     $('#tab-schedule').innerHTML = html;

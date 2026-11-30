@@ -65,7 +65,10 @@ window.HUBFAKE = (function () {
     people: [{ id: 'd', name: 'Jamie', email: 'jamie@example.com', phone: '555-0199', jobber_name: 'Alex Sample', role: 'cleaner', active: true, user_id: 'u1' }, { id: 'e', name: 'Robin', email: 'robin@example.com', phone: '', jobber_name: '', role: 'cleaner', active: true, user_id: null }],
     availability: [{ person_id: 'd', days: { mon: { from: '03:00', to: '23:00' }, tue: { from: '03:00', to: '23:00' }, wed: { from: '03:00', to: '23:00' }, thu: { from: '03:00', to: '23:00' }, fri: { from: '03:00', to: '23:00' }, sat: { from: '03:00', to: '23:00' } }, hours_wanted: 30, note: '' }],
     unavailable: [{ id: 'u1', person_id: 'd', from_date: at(1).slice(0, 10), to_date: at(3).slice(0, 10), from_time: null, to_time: null, note: 'Family visiting' }],
-    offers: role !== 'cleaner' ? [] : visits.filter(function (x) { var t = new Date(), back = (t.getUTCDay() + 6) % 7; return x.assigned_names.indexOf('Alex Sample') >= 0 && Date.parse(x.start_at) >= Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), t.getUTCDate() - back + 7, 6); })
+    offers: role !== 'cleaner' ? [] : visits.filter(function (x) {   // next Monday, worked out in the hub's time zone (Eastern), as the hub does
+      var p = {}; new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: 'numeric', day: 'numeric', weekday: 'short' }).formatToParts(new Date(now)).forEach(function (q) { p[q.type] = q.value; });
+      var back = { Mon: 0, Tue: 1, Wed: 2, Thu: 3, Fri: 4, Sat: 5, Sun: 6 }[p.weekday];
+      return x.assigned_names.indexOf('Alex Sample') >= 0 && Date.parse(x.start_at) >= Date.UTC(+p.year, +p.month - 1, +p.day - back + 7, 6); })
       .map(function (x) { return { visit_id: x.id, person_id: 'd', week: 'next', status: 'waiting', note: '', answered_at: null }; }), settings: [{ key: 'chat_url', value: 'https://chat.example.com/room/made-up' }],
     todo_notes: [{ id: 'n1', todo_id: 'F1', body: 'Posted on Indeed.', by: 'c', at: at(-1) }],
   };
