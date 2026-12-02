@@ -244,6 +244,7 @@ a.rowact{line-height:1}
 @media (max-width:699px){ .suptab td.prod .prodname{display:block} .suptab td.prod input.cell[data-cell=item]{display:none} .suptab td.prod{width:118px;min-width:118px;max-width:118px;white-space:normal} .suptab .pc{gap:0} .suptab .cellopen{width:20px}
   .suptab input.cell{min-width:66px;padding:6px 4px} .suptab .tp-table th{padding:8px 6px;font-size:10px;white-space:normal;line-height:1.2} .suptab td.prod .tp-pill{display:none} .suptab tr.addrow td.prod{max-width:none;width:auto} }
 .suptab .tp-table th{padding:10px 12px} .suptab .tp-table td{padding:2px 4px}
+
 .suptab .tp-table td.prod{position:sticky;left:0;background:var(--g2);z-index:1;padding-left:6px}
 .suptab .pc{display:flex;align-items:center;gap:4px}
 .suptab .cellopen{flex:none;width:32px;height:40px;border:0;background:none;color:var(--tp-ink3);border-radius:8px;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0}
@@ -257,6 +258,12 @@ a.rowact{line-height:1}
 .suptab tr.addrow td{border-bottom:0}
 @media (min-width:700px){.suptab input.cell{font-size:14.5px} .suptab td.prod input.cell{min-width:270px}}
 .suptab .tp-table th:first-child{position:sticky;left:0;background:var(--g2);z-index:1}
+/* Phones: a narrow product column with the name stacked on up to three short lines, and small cells, so more of the grid fits on screen. */
+@media (max-width:699px){ .suptab td.prod{width:92px;min-width:92px;max-width:92px;padding-left:4px} .suptab td.prod .cellopen{display:none} .suptab tr.addrow td.prod .cellopen{display:flex;width:18px}
+  .suptab .prodname{font-size:11.5px;line-height:1.15;padding:3px 1px;min-height:30px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+  .suptab .prodname em{display:block;font-size:10.5px}
+  .suptab .tp-table td{padding:1px 1px} .suptab .tp-table th{padding:6px 3px;font-size:9.5px;letter-spacing:.02em}
+  .suptab input.cell{min-width:54px;min-height:30px;padding:3px 3px;font-size:14px;border-radius:6px} .suptab td.prod input.cell{min-width:0} .suptab tr.addrow td.prod{width:92px;max-width:92px} .suptab tr.addrow input.cell{font-size:13px;width:66px;min-width:0} }
 .seg.mini{display:inline-flex;padding:3px;gap:2px;margin:0} .seg.mini button{min-height:32px;padding:0 12px;font-size:12.5px;flex:none}
 .tp-table .r{text-align:right} .tp-table.num td{font-variant-numeric:tabular-nums} .tp-table tr.tot td{font-weight:700;border-bottom:0}
 .rt .mini{font-size:11.5px;color:var(--tp-ink3)}
@@ -573,11 +580,11 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
 <div id="gate" hidden></div>
 
 <script src="vendor/supabase.js"></script>
-<script src="hub.js?v=2026.11.29.6"></script>
+<script src="hub.js?v=2026.11.29.7"></script>
 <script>
 (function () {
   'use strict';
-  var PAGE_VERSION = '2026.11.29.6';
+  var PAGE_VERSION = '2026.11.29.7';
   var D = null;
 
   /* ---------- small helpers ---------- */
@@ -749,6 +756,8 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     if (seg && view[name] !== undefined) { view[name] = seg; sess.set(VIEWKEY[name], seg); renderTab(name); }
     $$('[data-tab]').forEach(function (b) { var on = b.dataset.tab === name; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
     $$('section.tab').forEach(function (s) { s.classList.toggle('on', s.id === 'tab-' + name); });
+    // The supplies grid uses 14px cells on phones; iPhones zoom in on any box under 16px when it's tapped, so stop that zoom while Supplies is open.
+    var vp = document.querySelector('meta[name=viewport]'); if (vp) vp.setAttribute('content', 'width=device-width, initial-scale=1, viewport-fit=cover' + (name === 'supplies' && /iPhone|iPad|iPod/.test(navigator.userAgent) ? ', maximum-scale=1' : ''));
     if (name === 'clients' && D && !CLIENTS && !clientBusy) { clientErr = ''; renderClients(); }
     sess.set('sg-tab', name);
     window.scrollTo(0, 0);
