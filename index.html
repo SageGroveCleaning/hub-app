@@ -573,11 +573,11 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
 <div id="gate" hidden></div>
 
 <script src="vendor/supabase.js"></script>
-<script src="hub.js?v=2026.11.29.5"></script>
+<script src="hub.js?v=2026.11.29.6"></script>
 <script>
 (function () {
   'use strict';
-  var PAGE_VERSION = '2026.11.29.5';
+  var PAGE_VERSION = '2026.11.29.6';
   var D = null;
 
   /* ---------- small helpers ---------- */
@@ -965,8 +965,8 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     if (T.conflicts.length) html += sect('Schedule clashes', '', open.length ? String(open.length) : 'all looked at') + '<div class="glass">' +
       open.map(function (c) { return '<div class="rowwrap ' + (canOk() ? 'one' : '') + '"><div class="tp-row static">' + tile('warn', 'tp-amber') + '<span class="tp-t"><b>' + esc(c.name) + ' ' + esc(c.why[0]) + '</b><span>' + esc(c.client) + ', ' + esc(c.when) + '</span>' + (c.why.length > 1 ? '<span class="l2">Also: ' + esc(c.why.slice(1).join('; ')) + '</span>' : '') + '</span></div>' +
         (canOk() ? '<span class="rowacts"><button type="button" class="tp-btn tp-sm tp-ghost" data-okclash="' + esc(c.visitId + '|' + c.personId) + '">OK it</button></span>' : '') + '</div>'; }).join('') +
-      okd.map(function (c) { return row({ tile: tile('check', 'tp-green'), title: esc(c.name) + ' · ' + esc(c.client) + ', ' + esc(c.when), sub: 'OK\'d' + (c.ok.by ? ' by ' + esc(c.ok.by) : '') + ': ' + esc(c.ok.reason) }); }).join('') +
-      '<div class="note" style="border-top:1px solid var(--tp-line)">A clash is a visit that lands on a date a cleaner said they\'re unavailable, outside the days and hours they\'re open for jobs, or on top of another visit. Change the visit in Jobber, or OK it here with a reason.</div></div>';
+      okd.map(function (c) { return row({ tile: tile('check', 'tp-green'), title: esc(c.name) + ' · ' + esc(c.client) + ', ' + esc(c.when), sub: 'OK\'d' + (c.ok.by ? ' by ' + esc(c.ok.by) : '') + (c.ok.reason ? ': ' + esc(c.ok.reason) : '') }); }).join('') +
+      '<div class="note" style="border-top:1px solid var(--tp-line)">A clash is a visit that lands on a date a cleaner said they\'re unavailable, outside the days and hours they\'re open for jobs, or booked to start at the same time as another visit. Visits that only overlap Jobber\'s end-time blocks don\'t count. Change the visit in Jobber, or tap OK it (a note is optional).</div></div>';
     if (T.cleaners.some(function (c) { return !c.office; })) {
       html += sect('Next week\'s job offers', '', o.week ? 'Week of ' + esc(fmtDate(o.week)) : '') + '<div class="glass">';
       if (!o.rows.length) html += empty('No visits are on next week\'s schedule for the cleaners on the list yet.');
@@ -1055,7 +1055,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
   function okClash(key) {
     var c = D.team.conflicts.filter(function (x) { return x.visitId + '|' + x.personId === key; })[0]; if (!c) return;
     TG.sheet(TG.sheetHead('OK this clash', esc(c.name) + ' ' + esc(c.why.join('; ')) + '. ' + esc(c.client) + ', ' + esc(c.when) + '.') +
-      '<label class="tp-label" for="okWhy">Why is it OK?</label><input class="tp-input" id="okWhy" maxlength="300" placeholder="They said they can do this one"><div class="tp-err" id="okErr" role="alert" hidden></div>' +
+      '<label class="tp-label" for="okWhy">Note (optional)</label><input class="tp-input" id="okWhy" maxlength="300" placeholder="Optional, like: she said she can do it"><div class="tp-err" id="okErr" role="alert" hidden></div>' +
       '<div class="acts"><button type="button" class="tp-btn" id="okSave">OK it</button><button type="button" class="tp-btn tp-ghost" data-close>Cancel</button></div>');
     $('#okSave').addEventListener('click', function () { var b = this; b.disabled = true;
       load('okConflict', [c.visitId, c.personId, $('#okWhy').value]).then(function () { TG.closeSheet(); TG.toast('Noted'); }).catch(function (x) { b.disabled = false; $('#okErr').hidden = false; $('#okErr').textContent = (x && x.message) || 'That didn\'t save.'; }); });

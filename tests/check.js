@@ -185,8 +185,12 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
   ok(tm.conflicts.length >= 1 && tm.conflicts.every(c => c.name === 'Jamie') && tm.conflicts.some(c => /is unavailable/.test(c.why.join()) && /Family visiting/.test(c.why.join())) && tm.open === tm.conflicts.length, 'a visit on a date a cleaner is unavailable is flagged as a clash');
   ok(tm.offers.rows.length >= 1 && tm.offers.notUp === tm.offers.rows.length && tm.offers.rows.every(r => r.name === 'Jamie' && r.status === ''), 'next week\'s visits for cleaners on the list are ready to put up as offers');
   let hdT = await runT('getHubData', []); ok(hdT.notices.items.some(n => n.kind === 'clash' && /Jamie is unavailable/.test(n.title)), 'the bell carries schedule clashes');
-  const c0 = tm.conflicts[0]; tm = (await runT('okConflict', [c0.visitId, c0.personId, 'ok'])); ok(/why this is OK/.test(tm.err), 'OKing a clash needs a reason');
-  tm = (await runT('okConflict', [c0.visitId, c0.personId, 'She said she can do this one'])).team; ok(tm.open === tm.conflicts.length - 1 && tm.conflicts.find(c => c.visitId === c0.visitId).ok.by === 'Riley', 'an OK\'d clash keeps the reason and who OK\'d it');
+  const clx = await s.page.evaluate(() => { const C = { unavailable: [], days: {} }, v = (id, a, b) => ({ id, start_at: a, end_at: b, client_name: 'Client ' + id });
+    const x = v('x', '2030-03-05T14:30:00Z', '2030-03-05T17:30:00Z'), y = v('y', '2030-03-05T17:00:00Z', '2030-03-05T19:30:00Z'), z = v('z', '2030-03-05T14:45:00Z', '2030-03-05T16:00:00Z'), w = v('w', '2030-03-05T15:30:00Z', '2030-03-05T17:00:00Z');
+    return { blocks: window.HUBNEW._clashes(x, C, [x, y]).length, gap: window.HUBNEW._clashes(x, C, [x, w]).length, same: window.HUBNEW._clashes(x, C, [x, z]).join() }; });
+  ok(clx.blocks === 0 && clx.gap === 0 && /also booked at Client z/.test(clx.same), 'only visits booked to start at the same time clash, not ones whose Jobber time blocks overlap');
+  const c0 = tm.conflicts[0]; tm = (await runT('okConflict', [c0.visitId, c0.personId, ''])).team; ok(tm.open === tm.conflicts.length - 1 && tm.conflicts.find(c => c.visitId === c0.visitId).ok.by === 'Riley', 'a clash can be OK\'d without a reason');
+  tm = (await runT('okConflict', [c0.visitId, c0.personId, 'She said she can do this one'])).team; ok(tm.conflicts.find(c => c.visitId === c0.visitId).ok.reason === 'She said she can do this one', 'an OK\'d clash keeps a note when one is given');
   const nOffers = tm.offers.rows.length; tm = (await runT('putOffers', [])).team; ok(tm.offers.waiting === nOffers && tm.offers.notUp === 0, 'putting offers up marks each one as waiting for an answer');
   tm = (await runT('putOffers', [])).team; ok(tm.offers.waiting === nOffers, 'putting them up again changes nothing');
   let rT = await runT('saveCleaner', [{ name: 'Pat', email: 'nope' }]); ok(/email/.test(rT.err), 'a cleaner needs a real email');

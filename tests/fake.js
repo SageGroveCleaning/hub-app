@@ -28,8 +28,9 @@ window.HUBFAKE = (function () {
     visits.push({ id: id, title: '', start_at: at(days, hour), end_at: new Date(new Date(at(days, hour)).getTime() + 2.5 * H).toISOString(), all_day: false, is_complete: !!done, client_name: client, job_number: 300 + v, job_title: 'Recurring clean', job_web_uri: 'https://secure.getjobber.com/work_orders/' + (300 + v), assigned_names: crew, time_entry_ids: te,
       client_id: { 'The Okafor Family': 'c4', 'Maple Street Dental': 'c5', 'Birch Hill Realty': 'c3' }[client], price: 150, street: '12 Sample Rd', city: 'Nashua', invoice_id: client === 'The Okafor Family' && days === -1 ? 'i2111' : null, invoice_number: client === 'The Okafor Family' && days === -1 ? '2111' : null });
   };
+  var lateDay = (new Date(now - 2 * DAY)).getDay() === 0 ? -4 : -2;   // the one late arrival, never on a Sunday (no visits then)
   for (var d = -9; d <= 13; d++) { if (((new Date(now + d * DAY)).getDay()) === 0) continue;
-    addVisit(d, 9, 'The Okafor Family', [people[0]], d < 0, d < 0, d === -2 ? 25 : 0); addVisit(d, 12, 'Maple Street Dental', [people[1], people[2]], d < 0, d < 0 && d !== -3, 4);
+    addVisit(d, 9, 'The Okafor Family', [people[0]], d < 0, d < 0, d === lateDay ? 25 : 0); addVisit(d, 12, 'Maple Street Dental', [people[1], people[2]], d < 0, d < 0 && d !== -3, 4);
     if (d % 2 === 0) addVisit(d, 15, 'Birch Hill Realty', d === 3 ? [] : [people[2]], d < 0, d < 0, 0); }
   var DB = {
     jobber_payments: pay, jobber_invoices: invoices,

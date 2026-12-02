@@ -7,7 +7,7 @@
     url: 'https://gshpvmuwjpgzmxjqiewp.supabase.co',
     key: 'sb_publishable_fVMD-KLmh2KqUX6t446dCQ_-SAspNaR',
     tz: 'America/New_York',
-    version: '2026.11.29.5',
+    version: '2026.11.29.6',
     graceMin: 10,
     answerBy: 'Thursday at 6 PM',   // when the office would like job offers answered by
     showArrivals: true,  // first clock-in against the visit's start time. Information for the office, not a score sent to anyone.
@@ -824,7 +824,9 @@
     var k = wdKey(st), d = c.days[k];
     if (Object.keys(c.days).length && !d) why.push('isn\'t open for jobs on ' + new Intl.DateTimeFormat('en-US', { timeZone: CFG.tz, weekday: 'long' }).format(st) + 's');
     else if (d && d.from && !v.all_day && (a < hm(d.from) || b > hm(d.to))) why.push('is open ' + hmText(d.from) + ' to ' + hmText(d.to) + ' that day');
-    others.forEach(function (o) { if (o.id === v.id || o.all_day || v.all_day) return; var os = time(o.start_at), oe = o.end_at ? time(o.end_at) : os + 2 * 36e5; if (st.getTime() < oe && en.getTime() > os) why.push('is also at ' + (o.client_name || 'another job') + ' at ' + clock(new Date(o.start_at))); });
+    // Jobber's end times are a generous block, not when the clean really ends, so overlapping blocks are normal (a 9:30 job "until 12:30" and a 12:00 job).
+    // Only two visits booked to start at the same time (under 30 minutes apart) count as double-booked.
+    others.forEach(function (o) { if (o.id === v.id || o.all_day || v.all_day) return; if (Math.abs(time(o.start_at) - st.getTime()) < 30 * 6e4) why.push('is also booked at ' + (o.client_name || 'another job') + ' at ' + clock(new Date(o.start_at))); });
     return why;
   }
   function teamSection(people, avail, unav, visits, offers, overrides, applicants, team, now, office) {
@@ -915,7 +917,7 @@
     },
     /* The manager or owner has looked at a clash and is fine with it. The reason is kept with who and when. */
     okConflict: function (visitId, personId, reason) {
-      reason = clean(reason, 300); if (reason.length < 3) throw new Error('Say in a few words why this is OK.');
+      reason = clean(reason || '', 300);   // a reason is optional
       return sb.from('visit_overrides').upsert({ visit_id: String(visitId), person_id: String(personId), reason: reason, by: ME && ME.id, at: new Date().toISOString() }, { onConflict: 'visit_id,person_id' }).select('visit_id').then(function (r) { saved(r, 'Only the manager or the owner can OK a clash.'); }).then(fresh);
     },
     saveApplicant: function (f) {
@@ -1193,5 +1195,5 @@
     signOut: signOut,
     email: function () { return email; },
   };
-  window.HUBNEW = { version: CFG.version };
+  window.HUBNEW = { version: CFG.version, _clashes: clashes };
 })();
