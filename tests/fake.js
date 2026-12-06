@@ -32,10 +32,11 @@ window.HUBFAKE = (function () {
   for (var d = -9; d <= 13; d++) { if (((new Date(now + d * DAY)).getDay()) === 0) continue;
     addVisit(d, 9, 'The Okafor Family', [people[0]], d < 0, d < 0, d === lateDay ? 25 : 0); addVisit(d, 12, 'Maple Street Dental', [people[1], people[2]], d < 0, d < 0 && d !== -3, 4);
     if (d % 2 === 0) addVisit(d, 15, 'Birch Hill Realty', d === 3 ? [] : [people[2]], d < 0, d < 0, 0); }
+  var jobRows = visits.map(function (x) { return { job_number: x.job_number, title: x.job_title, status: 'active', client_name: x.client_name, completed_at: null, end_at: at(400), done_uninvoiced_total: 0, done_uninvoiced_visits: 0, web_uri: x.job_web_uri }; });
   var DB = {
     jobber_payments: pay, jobber_invoices: invoices,
     jobber_jobs: [{ job_number: 310, title: 'Recurring clean', status: 'requires_invoicing', client_name: 'Rosa Madeup', completed_at: null, end_at: at(400), done_uninvoiced_total: 290, done_uninvoiced_visits: 2, web_uri: 'https://secure.getjobber.com/work_orders/310' },
-      { job_number: 288, title: 'Move-out clean', status: 'archived', client_name: 'Client 2', completed_at: at(-90), end_at: at(-90), done_uninvoiced_total: 120, done_uninvoiced_visits: 1, web_uri: '' }],
+      { job_number: 288, title: 'Move-out clean', status: 'archived', client_name: 'Client 2', completed_at: at(-90), end_at: at(-90), done_uninvoiced_total: 120, done_uninvoiced_visits: 1, web_uri: '' }].concat(jobRows),
     jobber_requests: [{ title: 'Weekly office clean', status: 'new', client_name: 'Pine Road Vet', contact_name: '', source: 'Website', created_at: at(-1), web_uri: 'https://secure.getjobber.com/requests/1' }, { title: 'Old one', status: 'converted', client_name: 'Client 1', created_at: at(-30), web_uri: '' }],
     jobber_quotes: [{ quote_number: '88', title: 'Deep clean', status: 'awaiting_response', client_name: 'Pine Road Vet', sent_at: at(-2), created_at: at(-3), web_uri: 'https://secure.getjobber.com/quotes/88' }],
     jobber_clients: [{ id: 'c1', name: 'Town Example Office', email: 'office@example.com', phone: '555-0100', web_uri: 'https://secure.getjobber.com/clients/1', is_lead: false, is_archived: false, created_at: at(-400) },

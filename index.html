@@ -381,6 +381,11 @@ details.fold>summary .amt{font:700 15px var(--tp-font);font-variant-numeric:tabu
 details.fold>summary::after{content:"";width:8px;height:8px;border-right:2px solid var(--tp-ink2);border-bottom:2px solid var(--tp-ink2);transform:rotate(45deg);margin:0 4px 4px 2px;transition:transform .2s;flex:none}
 details.fold[open]>summary::after{transform:rotate(-135deg);margin-bottom:-4px}
 details.fold>.body{border-top:1px solid var(--tp-line);background:var(--well)}
+details.hrs>.body{padding:4px 15px 10px}
+.wkspan{font-size:12px;color:var(--tp-ink2);white-space:nowrap}
+.hday{display:flex;justify-content:space-between;gap:10px;padding:9px 0 3px;font-size:13.5px;border-top:1px solid var(--tp-line)} .hday:first-child{border-top:0}
+.hday b{font-weight:650} .hday .num{font-weight:650} .hday.off{color:var(--tp-ink3)} .hday.off b{font-weight:500}
+.hjob{display:flex;justify-content:space-between;gap:10px;padding:3px 0 3px 10px;font-size:13px;line-height:1.35} .hjob small{color:var(--tp-ink2);font-size:12px} .hjob .num{white-space:nowrap}
 
 /* ---- month bar chart: one hue, thin marks, hover + focus tooltip, table view ---- */
 .chart{position:relative;padding:26px 15px 6px;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
@@ -580,11 +585,11 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
 <div id="gate" hidden></div>
 
 <script src="vendor/supabase.js"></script>
-<script src="hub.js?v=2026.11.29.7"></script>
+<script src="hub.js?v=2026.11.29.8"></script>
 <script>
 (function () {
   'use strict';
-  var PAGE_VERSION = '2026.11.29.7';
+  var PAGE_VERSION = '2026.11.29.8';
   var D = null;
 
   /* ---------- small helpers ---------- */
@@ -1466,10 +1471,23 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     }
   });
   function sheetLink() { var l = D.links.filter(function (x) { return /data sheet/i.test(x.label); })[0]; return l ? l.url : ''; }
-  function hoursList(w, emptyText) {
+  /* Tap a name to see their pay week Sunday to Saturday: each day, each job, and its hours. Stays open across refreshes. */
+  var hrsOpen = {};
+  function hoursList(w, emptyText, wk) {
     if (!w || !w.people || !w.people.length) return empty(emptyText);
-    return w.people.map(function (p) { return row({ tile: tile(initial(p.name), 'tp-plain'), title: esc(p.name), sub: dots([plural(p.entries, 'entry', 'entries'), p.unapproved ? '<em class="badtxt" style="font-style:normal">' + p.unapproved + ' not approved</em>' : '']), right: '<span class="amt num">' + p.hours.toFixed(2) + ' hrs</span>' }); }).join('');
+    var t = function (iso) { return iso ? new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : ''; };
+    return w.people.map(function (p) {
+      var key = wk + '|' + p.name;
+      var body = (p.days || []).map(function (d) {
+        var head = '<div class="hday' + (d.jobs.length ? '' : ' off') + '"><b>' + esc(fmtDate(d.day, { weekday: 'short', month: 'short', day: 'numeric' })) + '</b><span class="num">' + (d.jobs.length ? d.hours.toFixed(2) + ' hrs' : 'No time') + '</span></div>';
+        return head + d.jobs.map(function (j) {
+          return '<div class="hjob"><span><b>' + esc(j.client) + '</b>' + (j.job ? ' · ' + esc(j.job) : '') + '<br><small>' + esc(t(j.from)) + (j.running ? ' to now (running)' : j.to ? ' to ' + esc(t(j.to)) : '') + (j.approved ? '' : ' · <em class="badtxt" style="font-style:normal">not approved</em>') + '</small></span><span class="num">' + j.hours.toFixed(2) + '</span></div>';
+        }).join('');
+      }).join('');
+      return '<details class="fold hrs" data-hrs="' + esc(key) + '"' + (hrsOpen[key] ? ' open' : '') + '><summary>' + tile(initial(p.name), 'tp-plain') + '<span class="tp-t"><b>' + esc(p.name) + '</b><span>' + dots([plural(p.entries, 'entry', 'entries'), p.unapproved ? '<em class="badtxt" style="font-style:normal">' + p.unapproved + ' not approved</em>' : '']) + '</span></span><span class="amt num">' + p.hours.toFixed(2) + ' hrs</span></summary><div class="body">' + body + '</div></details>';
+    }).join('');
   }
+  document.addEventListener('toggle', function (e) { var d = e.target; if (d && d.dataset && d.dataset.hrs) { if (d.open) hrsOpen[d.dataset.hrs] = 1; else delete hrsOpen[d.dataset.hrs]; } }, true);
   /* Job timing loads when the tab is opened: it reads 8 weeks of visits and clock-ins. */
   var jobhBusy = false, jobhErr = '';
   function timingView() {
@@ -1543,11 +1561,11 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       html += jobTiming();
     } else {
       if (!h.ok) html += '<div class="glass">' + empty('Hours couldn\'t load from Jobber. ' + (h.error || '')) + '</div>';
-      else html += '<div class="cols two"><div>' + sect('This week', '', h.thisWeek.total.toFixed(2) + ' hrs') + '<div class="glass">' + hoursList(h.thisWeek, 'No time logged yet this week.') +
+      else html += '<div class="cols two"><div>' + sect('This week', '<span class="wkspan">' + esc(fmtDate(h.thisWeek.from) + ' to ' + fmtDate(h.thisWeek.to)) + '</span>', h.thisWeek.total.toFixed(2) + ' hrs') + '<div class="glass">' + hoursList(h.thisWeek, 'No time logged yet this week.', 'this') +
           (h.clockedIn.length ? '<div class="note" style="border-top:1px solid var(--tp-line)">Clocked in now: ' + esc(h.clockedIn.join(', ')) + '.</div>' : '') + '</div></div>' +
-        '<div>' + sect('Last week', '', h.lastWeek.total.toFixed(2) + ' hrs') + '<div class="glass">' + hoursList(h.lastWeek, 'No time logged last week.') +
+        '<div>' + sect('Last week', '<span class="wkspan">' + esc(fmtDate(h.lastWeek.from) + ' to ' + fmtDate(h.lastWeek.to)) + '</span>', h.lastWeek.total.toFixed(2) + ' hrs') + '<div class="glass">' + hoursList(h.lastWeek, 'No time logged last week.', 'last') +
           (h.lastWeek.unapproved ? '<div class="note" style="border-top:1px solid var(--tp-line)"><b class="badtxt">' + plural(h.lastWeek.unapproved, 'entry', 'entries') + ' not approved.</b> Approve them in Jobber before paying cleaners.</div>' : '') + '</div></div></div>' +
-        '<div class="note free">From Jobber time sheets, Monday to Sunday. A timer that\'s still running counts up to now.</div>';
+        '<div class="note free">From Jobber time sheets, by pay week: Sunday to Saturday. Tap a name to see each day\'s jobs and hours. A timer that\'s still running counts up to now.</div>';
     }
     $('#tab-schedule').innerHTML = html;
     if (v === 'timing' && jobShowAll && jobQuery) filterJobs();

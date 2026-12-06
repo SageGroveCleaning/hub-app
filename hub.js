@@ -7,7 +7,7 @@
     url: 'https://gshpvmuwjpgzmxjqiewp.supabase.co',
     key: 'sb_publishable_fVMD-KLmh2KqUX6t446dCQ_-SAspNaR',
     tz: 'America/New_York',
-    version: '2026.11.29.7',
+    version: '2026.11.29.8',
     graceMin: 10,
     answerBy: 'Thursday at 6 PM',   // when the office would like job offers answered by
     showArrivals: true,  // first clock-in against the visit's start time. Information for the office, not a score sent to anyone.
@@ -32,6 +32,7 @@
     return new Date(utc - offsetAt(guess));
   }
   function addDays(d, n) { var a = ymd(d).split('-').map(Number), x = new Date(Date.UTC(a[0], a[1] - 1, a[2] + n)); return localMidnight(x.toISOString().slice(0, 10)); }
+  function startOfPayWeek(d) { var wd = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 }[parts(d, { weekday: 'short' }).weekday]; return addDays(d, -wd); }   // payroll runs Sunday to Saturday
   function startOfWeek(d) { var wd = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 7 }[parts(d, { weekday: 'short' }).weekday]; return addDays(d, -(wd - 1)); }
   function num(x) { return Number(x) || 0; }
   function round(x) { return Math.round(num(x) * 100) / 100; }
@@ -132,21 +133,30 @@
       .sort(function (a, b) { return b.late - a.late || b.noClockIn - a.noClockIn || a.name.localeCompare(b.name); });
     return out;
   }
-  function hoursSection(entries, now) {
-    var thisMon = startOfWeek(now), lastMon = addDays(thisMon, -7), nextMon = addDays(thisMon, 7);
+  /* Hours from Jobber time sheets by pay week (Sunday to Saturday). Each person carries their week day by day, with each job and its hours. */
+  function hoursSection(entries, now, jobs) {
+    jobs = jobs || {};
+    var thisSun = startOfPayWeek(now), lastSun = addDays(thisSun, -7), nextSun = addDays(thisSun, 7);
     var secs = function (e) { return e.seconds ? num(e.seconds) : (e.start_at ? Math.max(0, ((e.end_at ? time(e.end_at) : now.getTime()) - time(e.start_at)) / 1000) : 0); };
+    var hrs = function (sec) { return Math.round(sec / 36) / 100; };
     var sum = function (from, to) {
-      var per = {};
+      var per = {}, days = [0, 1, 2, 3, 4, 5, 6].map(function (i) { return ymd(addDays(from, i)); });
       entries.filter(function (e) { var t = time(e.start_at); return t >= from.getTime() && t < to.getTime(); }).forEach(function (e) {
-        var name = e.user_name || 'Unassigned', p = per[name] = per[name] || { name: name, seconds: 0, entries: 0, unapproved: 0 };
-        p.seconds += secs(e); p.entries++; if (!e.approved) p.unapproved++;
+        var name = e.user_name || 'Unassigned', p = per[name] = per[name] || { name: name, seconds: 0, entries: 0, unapproved: 0, byDay: {} };
+        var sec = secs(e), day = ymd(new Date(e.start_at)), j = jobs[e.job_number] || {};
+        p.seconds += sec; p.entries++; if (!e.approved) p.unapproved++;
+        (p.byDay[day] = p.byDay[day] || []).push({ client: j.client || (e.job_number ? 'Job #' + e.job_number : 'No job'), job: j.title || '', hours: hrs(sec), from: e.start_at, to: e.end_at || null, running: !!e.ticking, approved: !!e.approved, start: time(e.start_at) });
       });
-      return Object.keys(per).map(function (k) { var p = per[k]; return { name: p.name, hours: Math.round(p.seconds / 36) / 100, entries: p.entries, unapproved: p.unapproved }; }).sort(function (a, b) { return b.hours - a.hours; });
+      return Object.keys(per).map(function (k) { var p = per[k];
+        return { name: p.name, hours: hrs(p.seconds), entries: p.entries, unapproved: p.unapproved,
+          days: days.map(function (d) { var list = (p.byDay[d] || []).sort(function (a, b) { return a.start - b.start; }); list.forEach(function (x) { delete x.start; });
+            return { day: d, hours: Math.round(list.reduce(function (s, x) { return s + x.hours; }, 0) * 100) / 100, jobs: list }; }) };
+      }).sort(function (a, b) { return b.hours - a.hours; });
     };
-    var last = sum(lastMon, thisMon), cur = sum(thisMon, nextMon), total = function (a) { return Math.round(a.reduce(function (s, p) { return s + p.hours; }, 0) * 100) / 100; }, inNow = {};
+    var last = sum(lastSun, thisSun), cur = sum(thisSun, nextSun), total = function (a) { return Math.round(a.reduce(function (s, p) { return s + p.hours; }, 0) * 100) / 100; }, inNow = {};
     entries.filter(function (e) { return e.ticking; }).forEach(function (e) { if (e.user_name) inNow[e.user_name] = 1; });
-    return { ok: true, lastWeek: { from: lastMon.toISOString(), people: last, total: total(last), unapproved: last.reduce(function (s, p) { return s + p.unapproved; }, 0) },
-      thisWeek: { from: thisMon.toISOString(), people: cur, total: total(cur) }, clockedIn: Object.keys(inNow) };
+    return { ok: true, lastWeek: { from: ymd(lastSun), to: ymd(addDays(lastSun, 6)), people: last, total: total(last), unapproved: last.reduce(function (s, p) { return s + p.unapproved; }, 0) },
+      thisWeek: { from: ymd(thisSun), to: ymd(addDays(thisSun, 6)), people: cur, total: total(cur) }, clockedIn: Object.keys(inNow) };
   }
 
   /* ---------- who owes ---------- */
@@ -180,7 +190,7 @@
     });
   }
   function staffData() {
-    var now = new Date(), today0 = localMidnight(ymd(now)), mon = startOfWeek(now);
+    var now = new Date(), today0 = localMidnight(ymd(now)), paySun = startOfPayWeek(now);
     var iso = function (d) { return d.toISOString(); };
     return Promise.all([
       ask(sb.rpc('whoami'), 'Your account'),
@@ -194,7 +204,7 @@
       ask(sb.from('jobber_quotes').select('quote_number,title,status,client_name,sent_at,created_at,web_uri').in('status', ['awaiting_response', 'changes_requested', 'draft']).limit(200), 'Quotes'),
       ask(sb.from('jobber_clients').select('name,lead_source,created_at,web_uri').eq('is_lead', true).not('is_archived', 'is', true).gte('created_at', iso(new Date(now.getTime() - 60 * DAY))).limit(100), 'Leads'),
       ask(sb.from('jobber_visits').select('id,title,start_at,end_at,all_day,is_complete,client_id,client_name,job_number,job_title,job_web_uri,assigned_names,time_entry_ids').gte('start_at', iso(addDays(today0, -7))).lt('start_at', iso(addDays(today0, 8))).order('start_at').limit(1000), 'The schedule'),
-      ask(sb.from('jobber_time_entries').select('id,start_at,end_at,seconds,approved,ticking,user_name,job_number').gte('start_at', iso(addDays(mon, -7))).lt('start_at', iso(addDays(mon, 7))).limit(1000), 'Time entries'),
+      ask(sb.from('jobber_time_entries').select('id,start_at,end_at,seconds,approved,ticking,user_name,job_number').gte('start_at', iso(addDays(paySun, -7))).lt('start_at', iso(addDays(paySun, 7))).limit(2000), 'Time entries'),
       ask(sb.rpc('jobber_sync_status'), 'The Jobber status'),
       ask(sb.from('supplies').select('*').eq('active', true).order('item').limit(3000), 'Supplies'),
       ask(sb.from('supply_locations').select('*').order('sort'), 'Supply locations'),
@@ -210,12 +220,15 @@
       if (!me) { var e = new Error('not-on-list'); e.code = 'not-on-list'; throw e; }
       var recentRows = pay.filter(function (p) { return time(p.entry_date) >= now.getTime() - 21 * DAY; });
       var invIds = recentRows.map(function (p) { return p.invoice_id; }).filter(Boolean).filter(function (x, i, a) { return a.indexOf(x) === i; }).slice(0, 150);
+      var jobNums = entries.map(function (e) { return e.job_number; }).filter(function (x, i, a) { return x != null && a.indexOf(x) === i; }).slice(0, 300);
       var clientIds = open.map(function (i) { return i.client_id; }).filter(Boolean).filter(function (x, i, a) { return a.indexOf(x) === i; }).slice(0, 150);
       return Promise.all([
         invIds.length ? ask(sb.from('jobber_invoices').select('id,subject,job_title,web_uri').in('id', invIds), 'Invoices') : [],
         clientIds.length ? ask(sb.from('jobber_clients').select('id,name,email,phone,web_uri').in('id', clientIds), 'Clients') : [],
         open.concat(paidBal).length ? ask(sb.from('jobber_visits').select('invoice_id,start_at,assigned_names').in('invoice_id', open.concat(paidBal).map(function (i) { return i.id; }).slice(0, 200)).order('start_at').limit(1000), 'Visits') : [],
+        jobNums.length ? ask(sb.from('jobber_jobs').select('job_number,title,client_name').in('job_number', jobNums).limit(300), 'Jobs') : [],
       ]).then(function (x) {
+        var jobInfo = {}; x[3].forEach(function (j) { jobInfo[j.job_number] = { client: j.client_name || '', title: j.title || '' }; });
         var served = {}; x[2].forEach(function (v) { (served[v.invoice_id] = served[v.invoice_id] || []).push(v); });
         var invInfo = {}; x[0].forEach(function (i) { invInfo[i.id] = i; });
         var recent = recentRows.map(function (p) { var i = invInfo[p.invoice_id] || {}, refund = p.adjustment_type === 'REFUND';
@@ -249,7 +262,7 @@
             requests: reqs.filter(function (q) { return ['converted', 'archived', 'completed'].indexOf(q.status) < 0; }).map(function (q) { return { title: q.title, client: q.client_name || q.contact_name, status: q.status, created: q.created_at, source: q.source, url: q.web_uri || '' }; }).sort(byNew),
             quotes: quotes.map(function (q) { return { num: q.quote_number, title: q.title, client: q.client_name, status: q.status, sent: q.sent_at, created: q.created_at, url: q.web_uri || '' }; }).sort(byNew),
             leads: leads.map(function (c) { return { name: c.name, source: c.lead_source, created: c.created_at, url: c.web_uri || '' }; }).sort(byNew).slice(0, 20) },
-          schedule: scheduleSection(visits, entries, now), hours: hoursSection(entries, now), collect: collectSection(open, x[1], now),
+          schedule: scheduleSection(visits, entries, now), hours: hoursSection(entries, now, jobInfo), collect: collectSection(open, x[1], now),
           hiring: { summary: null, links: {} }, email: {}, expenses: {}, books: null, jobHours: null,
           supplies: suppliesSection(r[13], r[14], r[15], team), todos: null, plan: null,
           links: [{ group: 'Jobber', label: 'Jobber', url: 'https://secure.getjobber.com/', note: 'Schedule, clients, invoices' },

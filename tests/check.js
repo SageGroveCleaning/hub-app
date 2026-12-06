@@ -88,6 +88,9 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
   ok(d.schedule.arrivals.some(a => a.name === 'Alex Sample' && a.late === 1 && a.worst.minutes === 25), 'arrivals: 25 minutes late is counted once');
   ok(d.schedule.arrivals.some(a => a.noClockIn >= 1), 'arrivals: a visit with no clock-in is counted');
   ok(d.hours.ok && d.hours.lastWeek.total > 0, 'hours add up for last week');
+  { const lw = d.hours.lastWeek, p0 = lw.people[0], sun = new Date(lw.from + 'T12:00:00Z').getUTCDay(), sat = new Date(lw.to + 'T12:00:00Z').getUTCDay();
+    ok(sun === 0 && sat === 6 && p0.days.length === 7 && p0.days[0].day === lw.from && p0.days[6].day === lw.to, 'hours: pay weeks run Sunday to Saturday, seven days per person');
+    const jobsIn = p0.days.flatMap(x => x.jobs); ok(jobsIn.length === p0.entries && jobsIn.every(j => j.client && !/^Job #/.test(j.client) && j.hours > 0) && Math.abs(p0.days.reduce((t, x) => t + x.hours, 0) - p0.hours) < 0.05, 'hours: each day lists its jobs by client with hours that add up to the week'); }
   ok(d.me.owner && !d.me.bookkeeper && d.me.bookkeeperName === 'Casey', 'who am I');
   ok(JSON.stringify(d).indexOf('example.com') < 0 || d.collect.clients.some(c => c.email), 'client contact only sits under who-owes');
   await s.ctx.close();
@@ -255,6 +258,11 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
   await noSideScroll(s.page, 'plan'); await s.page.screenshot({ path: path.join(shots, 'plan.png'), fullPage: true });
   await s.page.click('#tab-money .seg [data-v="spending"]'); await s.page.waitForTimeout(700); await s.page.click('[data-banklink]'); await s.page.waitForTimeout(400); ok(/Linked\./.test(await text(s.page, '#sheet')) && await s.page.isVisible('#blSync'), 'Bank link sheet shows the link and a Check now button'); await s.page.screenshot({ path: path.join(shots, 'bank-link.png') });
   ok(!s.errs.length, 'no page errors on Plan and Bank link: ' + s.errs.join(' | ')); await s.ctx.close();
+  for (const w of [390, 340]) { s = await open({ role: 'owner', w }); await s.page.click('#nav [data-tab="schedule"]'); await s.page.waitForTimeout(200); await s.page.click('#tab-schedule .seg [data-v="hours"]'); await s.page.waitForTimeout(200);
+    await s.page.click('#tab-schedule details.hrs summary'); await s.page.waitForTimeout(150);
+    const hw = await s.page.evaluate(() => { const d = document.querySelector('#tab-schedule details.hrs'); return { open: d.open, days: d.querySelectorAll('.hday').length, first: (d.querySelector('.hday b') || {}).textContent || '', jobs: d.querySelectorAll('.hjob').length, note: document.querySelector('#tab-schedule').textContent }; });
+    ok(hw.open && hw.days === 7 && /^Sun/.test(hw.first) && hw.jobs >= 1 && /Sunday to Saturday/.test(hw.note) && !/Monday to Sunday/.test(hw.note), 'hours: tapping a name opens their week, Sunday first, with each job (' + w + ')');
+    await noSideScroll(s.page, 'hours week ' + w); if (w === 390) await s.page.screenshot({ path: path.join(shots, 'hours-week.png'), fullPage: true }); await s.ctx.close(); }
   s = await open({ role: 'manager' }); ok(!(await s.page.$('#tab-money .seg [data-v="plan"]')), 'the manager has no Plan tab'); const mp = await s.page.evaluate(() => window.HUBCALL('getBankLink', []).then(JSON.parse)); ok(mp.linked === false, 'and can\'t see the bank link');
   await s.page.click('#nav [data-tab="supplies"]'); await s.page.waitForTimeout(300); const stick = await s.page.$eval('.suptab thead th', e => getComputedStyle(e).position); ok(stick === 'sticky' && await s.page.isVisible('.suptab .prodname'), 'supplies grid: the heading row stays put and product names wrap on a phone');
   const fit = await s.page.evaluate(() => { const t = document.querySelector('.suptab'), r = t.getBoundingClientRect(), cells = [...t.querySelectorAll('tr[data-row]:first-child td')].filter(td => td.getBoundingClientRect().right <= r.right + 1).length; return { cells, prodW: t.querySelector('td.prod').getBoundingClientRect().width, rowH: t.querySelector('tr[data-row]').getBoundingClientRect().height }; });
