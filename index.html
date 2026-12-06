@@ -585,11 +585,11 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
 <div id="gate" hidden></div>
 
 <script src="vendor/supabase.js"></script>
-<script src="hub.js?v=2026.11.29.8"></script>
+<script src="hub.js?v=2026.11.29.9"></script>
 <script>
 (function () {
   'use strict';
-  var PAGE_VERSION = '2026.11.29.8';
+  var PAGE_VERSION = '2026.11.29.9';
   var D = null;
 
   /* ---------- small helpers ---------- */
@@ -1257,7 +1257,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
   }
 
   /* ---------- notices (the bell) ---------- */
-  var NOTICE_ICON = { todo_new: 'check', todo_note: 'chat', todo_due: 'clock', pastdue: 'dollar', notdone: 'clock', drafts: 'doc', unbilled: 'doc', inquiry: 'mail', supplies: 'box', sync: 'warn' };
+  var NOTICE_ICON = { todo_new: 'check', todo_note: 'chat', todo_due: 'clock', pastdue: 'dollar', notdone: 'clock', drafts: 'doc', unbilled: 'doc', inquiry: 'mail', supplies: 'box', sync: 'warn', hours_week: 'clock' };
   function setBell() { var n = D && D.notices ? D.notices.unseen : 0, b = $('#bellBadge'); if (!b) return; b.hidden = !n; b.textContent = n > 9 ? '9+' : n; $('#bellBtn').setAttribute('aria-label', n ? 'Notices, ' + n + ' new' : 'Notices'); }
   function openNotices(pickOpen) {
     var N = D.notices;

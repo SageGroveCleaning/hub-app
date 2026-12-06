@@ -320,8 +320,10 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
   let pst = await s.page.evaluate(() => window.HUBCALL('getPush', []).then(JSON.parse));
   ok(pst.on && pst.kinds.filter(k => k.on).map(k => k.kind).join() === 'todo_new,todo_note,todo_due,inquiry', 'turning on signs this device up and starts with to-dos and new requests ticked');
   ok(await s.page.evaluate(() => window.FAKE_PUSHKEY) === 'BFakePublicKey' && await s.page.evaluate(() => window.FAKE_MARKED) >= 1 && await s.page.evaluate(() => window.FAKE_TESTS) === 1, 'it uses the server\'s key, marks what is already there as seen, and sends a test');
-  ok(/On for this device/.test(await text(s.page, '#pushBox')) && (await s.page.$$('#pushBox [data-pushkind]')).length === 10, 'Settings then lists every kind with a tick box');
+  ok(/On for this device/.test(await text(s.page, '#pushBox')) && (await s.page.$$('#pushBox [data-pushkind]')).length === 11 && !!(await s.page.$('#pushBox [data-pushkind="hours_week"]')), 'Settings then lists every kind with a tick box, including last week\'s hours');
   await s.page.screenshot({ path: path.join(shots, 'settings-push.png') });
+  { const so = await open({ role: 'owner' }); await so.page.click('#menuBtn'); await so.page.waitForTimeout(300); await so.page.click('#pushOn'); await so.page.waitForTimeout(500);
+    const po = await so.page.evaluate(() => window.HUBCALL('getPush', []).then(JSON.parse)); ok(po.kinds.find(k => k.kind === 'hours_week').on, 'the owner starts with the Monday hours recap ticked'); await so.ctx.close(); }
   await s.page.click('#pushBox [data-pushkind="pastdue"]'); await s.page.waitForTimeout(400);
   pst = await s.page.evaluate(() => window.HUBCALL('getPush', []).then(JSON.parse)); ok(pst.kinds.find(k => k.kind === 'pastdue').on && await s.page.$eval('#pushBox [data-pushkind="pastdue"]', e => e.checked), 'ticking a kind saves it');
   for (const k of ['pastdue', 'todo_new', 'todo_note', 'todo_due', 'inquiry']) { await s.page.click(`#pushBox [data-pushkind="${k}"]`); await s.page.waitForTimeout(250); }

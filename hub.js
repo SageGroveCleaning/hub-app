@@ -7,7 +7,7 @@
     url: 'https://gshpvmuwjpgzmxjqiewp.supabase.co',
     key: 'sb_publishable_fVMD-KLmh2KqUX6t446dCQ_-SAspNaR',
     tz: 'America/New_York',
-    version: '2026.11.29.8',
+    version: '2026.11.29.9',
     graceMin: 10,
     answerBy: 'Thursday at 6 PM',   // when the office would like job offers answered by
     showArrivals: true,  // first clock-in against the visit's start time. Information for the office, not a score sent to anyone.
@@ -418,7 +418,7 @@
   /* ---------- notices: what the bell shows. Each person picks which kinds they want. ---------- */
   var PREFS = { notify: {}, seen: [], push: {} };
   var NOTICE_KINDS = [['todo_new', 'To-dos given to you'], ['todo_note', 'Notes on your to-dos'], ['todo_due', 'To-dos due or late'], ['pastdue', 'Invoices past due'], ['notdone', 'Visits not marked done'],
-    ['drafts', 'Draft invoices waiting'], ['unbilled', 'Finished work not invoiced'], ['inquiry', 'New requests'], ['supplies', 'Supplies to order'], ['sync', 'Jobber copy stopped'],
+    ['drafts', 'Draft invoices waiting'], ['unbilled', 'Finished work not invoiced'], ['inquiry', 'New requests'], ['supplies', 'Supplies to order'], ['sync', 'Jobber copy stopped'], ['hours_week', 'Last week\'s hours (Mondays)'],
     ['clash', 'Schedule clashes', 1], ['offers', 'Job offers declined or with a conflict', 1], ['checkin', '30-day check-ins due', 1]];   // the 1 marks kinds that show in the bell only, not as phone notifications yet
   function noticesSection(D, todos, notes, me, team, now) {
     var names = {}, byId = {}, N = [], today = ymd(now), usd2 = function (n) { return '$' + num(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
@@ -438,6 +438,9 @@
     D.inquiries.requests.filter(function (q) { return ['new', 'needs_approval', 'overdue'].indexOf(q.status) >= 0; }).slice(0, 10)
       .forEach(function (q) { add('inquiry', 'req:' + q.created + ':' + q.title, 'New request', [q.client, q.title].filter(Boolean).join(': '), { tab: 'more', seg: 'leads' }, q.created); });
     if (D.supplies.need) add('supplies', 'sup:' + D.supplies.need, plur(D.supplies.need, 'supply item') + ' to order', '', { tab: 'supplies' });
+    var hw = D.hours && D.hours.lastWeek;   // Monday: last pay week's hours, for payroll
+    if (hw && hw.people.length && parts(now, { weekday: 'short' }).weekday === 'Mon')
+      add('hours_week', 'hours:' + hw.from, 'Last week\'s hours: ' + hw.total.toFixed(2), shortDay(hw.from) + ' to ' + shortDay(hw.to) + '. ' + hw.people.map(function (p) { return p.name.split(' ')[0] + ' ' + p.hours.toFixed(2); }).join(', ') + '.' + (hw.unapproved ? ' ' + hw.unapproved + (hw.unapproved === 1 ? ' entry' : ' entries') + ' not approved.' : ''), { tab: 'schedule', seg: 'hours' });
     var T = D.team;
     if (T) {
       T.conflicts.filter(function (c) { return !c.ok; }).slice(0, 10).forEach(function (c) { add('clash', 'clash:' + c.visitId + ':' + c.personId, c.name + ' ' + c.why[0], c.client + ', ' + c.when, { tab: 'more', seg: 'team' }); });
@@ -784,7 +787,7 @@
           return PUSHDEV.current().then(function (old) { return old ? old.unsubscribe() : null; }).then(function () { return PUSHDEV.subscribe(d.publicKey); });
         });
       }).then(function (sub) { var j = sub.toJSON(); return sb.rpc('push_subscribe', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth, p_label: deviceLabel() }); })
-        .then(function (r) { saved(r); return Object.keys(PREFS.push || {}).length ? null : savePrefs({ push: PUSH_FIRST }); })
+        .then(function (r) { saved(r); return Object.keys(PREFS.push || {}).length ? null : savePrefs({ push: Object.assign({ hours_week: !!(ME && ME.role === 'owner') }, PUSH_FIRST) }); })
         .then(function () { return sb.rpc('push_mark_current'); })
         .then(function () { return server('push', { action: 'test' }).catch(function () {}); })
         .then(pushState).then(JSON.stringify);

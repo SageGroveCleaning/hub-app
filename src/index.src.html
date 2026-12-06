@@ -1257,7 +1257,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
   }
 
   /* ---------- notices (the bell) ---------- */
-  var NOTICE_ICON = { todo_new: 'check', todo_note: 'chat', todo_due: 'clock', pastdue: 'dollar', notdone: 'clock', drafts: 'doc', unbilled: 'doc', inquiry: 'mail', supplies: 'box', sync: 'warn' };
+  var NOTICE_ICON = { todo_new: 'check', todo_note: 'chat', todo_due: 'clock', pastdue: 'dollar', notdone: 'clock', drafts: 'doc', unbilled: 'doc', inquiry: 'mail', supplies: 'box', sync: 'warn', hours_week: 'clock' };
   function setBell() { var n = D && D.notices ? D.notices.unseen : 0, b = $('#bellBadge'); if (!b) return; b.hidden = !n; b.textContent = n > 9 ? '9+' : n; $('#bellBtn').setAttribute('aria-label', n ? 'Notices, ' + n + ' new' : 'Notices'); }
   function openNotices(pickOpen) {
     var N = D.notices;
