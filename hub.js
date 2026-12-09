@@ -7,7 +7,7 @@
     url: 'https://gshpvmuwjpgzmxjqiewp.supabase.co',
     key: 'sb_publishable_fVMD-KLmh2KqUX6t446dCQ_-SAspNaR',
     tz: 'America/New_York',
-    version: '2026.12.9.1',
+    version: '2026.12.9.2',
     graceMin: 10,
     answerBy: 'Thursday at 6 PM',   // when the office would like job offers answered by
     showArrivals: true,  // first clock-in against the visit's start time. Information for the office, not a score sent to anyone.
@@ -227,6 +227,7 @@
         clientIds.length ? ask(sb.from('jobber_clients').select('id,name,email,phone,web_uri').in('id', clientIds), 'Clients') : [],
         open.concat(paidBal).length ? ask(sb.from('jobber_visits').select('invoice_id,start_at,assigned_names').in('invoice_id', open.concat(paidBal).map(function (i) { return i.id; }).slice(0, 200)).order('start_at').limit(1000), 'Visits') : [],
         jobNums.length ? ask(sb.from('jobber_jobs').select('job_number,title,client_name').in('job_number', jobNums).limit(300), 'Jobs') : [],
+        me.role === 'owner' || me.role === 'bookkeeper' ? sb.from('money_watch').select('at,data').limit(1).then(function (q) { return q.data || []; }, function () { return []; }) : [],
       ]).then(function (x) {
         var jobInfo = {}; x[3].forEach(function (j) { jobInfo[j.job_number] = { client: j.client_name || '', title: j.title || '' }; });
         var served = {}; x[2].forEach(function (v) { (served[v.invoice_id] = served[v.invoice_id] || []).push(v); });
@@ -275,6 +276,7 @@
         PREFS = r[19][0] || { notify: {}, seen: [], push: {} };
         r[20].forEach(function (x) { if (x.key === 'chat_url' && /^https:\/\//.test(String(x.value))) D.chatUrl = String(x.value); });
         D.hot = {}; r[29].forEach(function (h) { (D.hot[h.client_id] = D.hot[h.client_id] || []).push({ id: h.id, tag: h.tag, note: h.note }); });
+        D.watch = x[4] && x[4][0] ? Object.assign({ at: x[4][0].at }, x[4][0].data) : null;
         LAST = D;
         D.team = teamSection(r[21], r[22], r[23], r[24], r[25], r[26], r[27], team, now, r[28]);
         D.notices = noticesSection(D, td.all, r[18], me, team, now);
@@ -419,7 +421,9 @@
   var PREFS = { notify: {}, seen: [], push: {} };
   var NOTICE_KINDS = [['todo_new', 'To-dos given to you'], ['todo_note', 'Notes on your to-dos'], ['todo_due', 'To-dos due or late'], ['pastdue', 'Invoices past due'], ['notdone', 'Visits not marked done'],
     ['drafts', 'Draft invoices waiting'], ['unbilled', 'Finished work not invoiced'], ['inquiry', 'New requests'], ['supplies', 'Supplies to order'], ['sync', 'Jobber copy stopped'], ['hours_week', 'Last week\'s hours (Mondays)'],
-    ['clash', 'Schedule clashes', 1], ['offers', 'Job offers declined or with a conflict', 1], ['checkin', '30-day check-ins due', 1]];   // the 1 marks kinds that show in the bell only, not as phone notifications yet
+    ['limits', 'Spending limits (80% and over)', 0, 1], ['cash_low', 'Checking running low', 0, 1], ['money_week', 'Monday money check', 0, 1],
+    ['clash', 'Schedule clashes', 1], ['offers', 'Job offers declined or with a conflict', 1], ['checkin', '30-day check-ins due', 1]];   // a 1 third marks kinds that show in the bell only, not as phone notifications yet; a 1 fourth marks money kinds, for the owner and the bookkeeper
+  function kindsFor(role) { return NOTICE_KINDS.filter(function (k) { return !k[3] || role === 'owner' || role === 'bookkeeper'; }); }
   function noticesSection(D, todos, notes, me, team, now) {
     var names = {}, byId = {}, N = [], today = ymd(now), usd2 = function (n) { return '$' + num(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
     team.forEach(function (p) { names[p.id] = p.name; }); todos.forEach(function (t) { byId[t.id] = t; });
@@ -441,6 +445,14 @@
     var hw = D.hours && D.hours.lastWeek;   // Monday: last pay week's hours, for payroll
     if (hw && hw.people.length && parts(now, { weekday: 'short' }).weekday === 'Mon')
       add('hours_week', 'hours:' + hw.from, 'Last week\'s hours: ' + hw.total.toFixed(2), shortDay(hw.from) + ' to ' + shortDay(hw.to) + '. ' + hw.people.map(function (p) { return p.name.split(' ')[0] + ' ' + p.hours.toFixed(2); }).join(', ') + '.' + (hw.unapproved ? ' ' + hw.unapproved + (hw.unapproved === 1 ? ' entry' : ' entries') + ' not approved.' : ''), { tab: 'schedule', seg: 'hours' });
+    var W = D.watch, wfresh = W && now.getTime() - time(W.at) < 3 * DAY, m0 = function (n) { return (n < 0 ? '-$' : '$') + Math.round(Math.abs(num(n))).toLocaleString('en-US'); };
+    if (wfresh && (me.role === 'owner' || me.role === 'bookkeeper')) {
+      if (W.known && W.dip && W.dip.d <= ymd(addDays(now, 14))) add('cash_low', 'cashlow:' + W.dip.d, 'Checking may drop below ' + m0(W.cushion), 'Around ' + shortDay(W.dip.d) + ', to about ' + m0(W.dip.amount) + '. See what would help on Money, Plan.', { tab: 'money', seg: 'plan' });
+      if (W.covered && W.month === today.slice(0, 7)) (W.limits || []).filter(function (l) { return l.status === 'over' || l.status === 'near'; }).forEach(function (l) {
+        add('limits', 'limit:' + l.key + ':' + W.month + (l.status === 'over' ? ':100' : ':80'), l.name + (l.status === 'over' ? ' is over this month\'s limit' : ' is at ' + Math.floor(l.spent / l.limit * 100) + '% of this month\'s limit'),
+          m0(l.spent) + ' of ' + m0(l.limit) + '. ' + (l.status === 'over' ? 'Over by ' + m0(l.spent - l.limit) + '.' : m0(l.limit - l.spent) + ' left for the rest of the month.'), { tab: 'money', seg: 'plan' }); });
+      if (W.known && W.safe != null && parts(now, { weekday: 'short' }).weekday === 'Mon') add('money_week', 'moneyweek:' + today, 'Safe to take this week: ' + m0(W.safe), 'Lowest in the next 30 days: ' + m0(W.low30.amount) + ' on ' + shortDay(W.low30.d) + '.' + (W.nextPay ? ' Cleaner pay ' + shortDay(W.nextPay.d) + ': about ' + m0(W.nextPay.amount) + '.' : ''), { tab: 'money', seg: 'plan' });
+    }
     var T = D.team;
     if (T) {
       T.conflicts.filter(function (c) { return !c.ok; }).slice(0, 10).forEach(function (c) { add('clash', 'clash:' + c.visitId + ':' + c.personId, c.name + ' ' + c.why[0], c.client + ', ' + c.when, { tab: 'more', seg: 'team' }); });
@@ -450,7 +462,7 @@
     if (now.getTime() - time(D.updated) > 90 * 60000) add('sync', 'sync:' + today, 'The Jobber copy may have stopped', 'The numbers here could be out of date.', null);
     var off = PREFS.notify || {}, seen = PREFS.seen || [];
     var items = N.filter(function (n) { return off[n.kind] !== false; }).map(function (n) { n.seen = seen.indexOf(n.key) >= 0; return n; });
-    return { items: items, unseen: items.filter(function (n) { return !n.seen; }).length, kinds: NOTICE_KINDS.map(function (k) { return { kind: k[0], label: k[1], on: off[k[0]] !== false }; }) };
+    return { items: items, unseen: items.filter(function (n) { return !n.seen; }).length, kinds: kindsFor(me.role).map(function (k) { return { kind: k[0], label: k[1], on: off[k[0]] !== false }; }) };
   }
   function savePrefs(patch) {
     var row = Object.assign({ person_id: ME && ME.id, notify: PREFS.notify || {}, seen: PREFS.seen || [], push: PREFS.push || {} }, patch);
@@ -767,7 +779,7 @@
   var PUSH_FIRST = { todo_new: true, todo_note: true, todo_due: true, inquiry: true };   // what's on the first time someone switches notifications on
   function deviceLabel() { var u = navigator.userAgent || ''; return (/iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Android/.test(u) ? 'Android' : /Mac/.test(u) ? 'Mac' : /Windows/.test(u) ? 'Windows PC' : 'Device') + (/Edg\//.test(u) ? ', Edge' : /Chrome\//.test(u) ? ', Chrome' : /Firefox\//.test(u) ? ', Firefox' : /Safari\//.test(u) ? ', Safari' : ''); }
   function pushState() {
-    var kinds = NOTICE_KINDS.filter(function (k) { return !k[2]; }).map(function (k) { return { kind: k[0], label: k[1], on: !!(PREFS.push || {})[k[0]] }; });
+    var kinds = kindsFor(ME && ME.role).filter(function (k) { return !k[2]; }).map(function (k) { return { kind: k[0], label: k[1], on: !!(PREFS.push || {})[k[0]] }; });
     if (!PUSHDEV.supported()) return Promise.resolve({ supported: false, apple: /iPhone|iPad|iPod/.test(navigator.userAgent || ''), on: false, kinds: kinds });
     return PUSHDEV.current().then(function (sub) {
       if (!sub || PUSHDEV.permission() !== 'granted') return { supported: true, on: false, blocked: PUSHDEV.permission() === 'denied', kinds: kinds };
@@ -787,7 +799,7 @@
           return PUSHDEV.current().then(function (old) { return old ? old.unsubscribe() : null; }).then(function () { return PUSHDEV.subscribe(d.publicKey); });
         });
       }).then(function (sub) { var j = sub.toJSON(); return sb.rpc('push_subscribe', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth, p_label: deviceLabel() }); })
-        .then(function (r) { saved(r); return Object.keys(PREFS.push || {}).length ? null : savePrefs({ push: Object.assign({ hours_week: !!(ME && ME.role === 'owner') }, PUSH_FIRST) }); })
+        .then(function (r) { saved(r); return Object.keys(PREFS.push || {}).length ? null : savePrefs({ push: Object.assign(ME && ME.role === 'owner' ? { hours_week: true, limits: true, cash_low: true, money_week: true } : {}, PUSH_FIRST) }); })
         .then(function () { return sb.rpc('push_mark_current'); })
         .then(function () { return server('push', { action: 'test' }).catch(function () {}); })
         .then(pushState).then(JSON.stringify);
@@ -1084,7 +1096,10 @@
     var chase = openInv.map(function (i) { var due = i.due_date ? ymd(new Date(i.due_date)) : ''; return { client: i.client_name || 'Client', number: i.invoice_number || '', amount: round(num(i.balance)), due: due, late: i.status === 'past_due' && due ? dBetween(due, today) : 0 }; })
       .sort(function (a, b) { return (b.late > 0) - (a.late > 0) || b.amount - a.amount || b.late - a.late; }).slice(0, 5);
     var pastDue = round(openInv.filter(function (i) { return i.status === 'past_due'; }).reduce(function (t, i) { return t + num(i.balance); }, 0));
-    return { known: start != null, start: start, startAt: startAt || '', linked: linked, from: from, today: today, days: days, daily: daily, cushion: round(cushion), dip: dip,
+    // safe to take this week: the owner pay already planned for the next 7 days, plus the room above the cushion at the lowest point in the next 30
+    var l30 = low(30, 1), planned = round(-items.filter(function (x) { return x.kind === 'owner' && x.d <= dPlus(today, 6); }).reduce(function (t, x) { return t + x.amount; }, 0)), room = round(l30.amount - cushion);
+    var safe = start == null ? null : { week: Math.max(0, round(planned + room)), planned: planned, room: room, low: l30 };
+    return { known: start != null, safe: safe, start: start, startAt: startAt || '', linked: linked, from: from, today: today, days: days, daily: daily, cushion: round(cushion), dip: dip,
       low30: low(30, 1), low30Sure: low(30, 0), lowAll: low(FC_DAYS, 1), nextPay: nextPay ? { d: nextPay.d, amount: -nextPay.amount, week: nextPay.week, hrs: nextPay.hrs, afterSure: days[np][0], afterExp: days[np][1] } : null,
       items: items.map(function (x) { return { d: x.d, was: x.was, kind: x.kind, key: x.key, id: x.id || '', name: x.name, amount: x.amount, cert: x.cert, n: x.n || 0, who: x.who || [], held: x.held || 0, week: x.week || '', hrs: x.hrs == null ? null : x.hrs }; }),
       help: { chase: chase, pastDue: pastDue, drafts: round(o.waiting.drafts), unbilled: round(o.waiting.unbilled), owner: round(-inWin('owner').reduce(function (t, x) { return t + x.amount; }, 0)),
@@ -1116,7 +1131,7 @@
       .map(function (c) { return { id: c.id, name: c.name || c.company_name || 'Client', phone: c.phone || '', last: c.last_visit, often: often(c.every_days, c.visits_year), price: num(c.usual_price), month: round(num(c.usual_price) * 30 / c.every_days) }; }).sort(function (a, b) { return b.month - a.month; });
     var lastMon = addDays(mon, -7), cashWeek = round(pay.reduce(function (t, p) { var x = time(p.entry_date); return x >= lastMon.getTime() && x < mon.getTime() ? t + (p.adjustment_type === 'REFUND' ? -1 : 1) * num(p.amount) : t; }, 0));
     var afford = L && Lp ? round((L.left + Lp.left) / 2 * (1 - P.taxPct / 100)) : null, took = L && Lp ? round((L.ownerTake + Lp.ownerTake) / 2) : null;
-    var debtTotal = round(debtList.reduce(function (t, d) { return t + d.balance; }, 0)), NP = FC.nextPay, wk = dPlus(today, 7);
+    var debtTotal = round(debtList.reduce(function (t, d) { return t + d.balance; }, 0)), NP = FC.nextPay, wk = dPlus(today, 7), LIM = limitsData(tx, S, P, now, afford);
     var inWeek = function (k) { return round(FC.items.filter(function (x) { return (k === 'in' ? x.amount > 0 : x.amount < 0) && x.d <= wk; }).reduce(function (t, x) { return t + Math.abs(x.amount); }, 0)); };
     var planLine = LAST && LAST.plan ? LAST.plan.map(function (g) { return g.name + ' ' + g.done + ' of ' + g.total; }).join(', ') : '';
     var note = ['Week of ' + shortDay(ymd(mon)), '', 'Came in last week: ' + usd(cashWeek) + ' from clients.', 'On the way to the bank from Jobber (after fees): ' + usd(onWay) + '.' + (pastDue ? ' Past due and not counted: ' + usd(pastDue) + '.' : ''),
@@ -1126,11 +1141,33 @@
       FC.known && FC.dip ? 'Heads up: checking ' + (FC.dip.below0 ? 'goes below zero' : 'drops below the ' + usd(FC.cushion) + ' cushion') + ' on ' + shortDay(FC.dip.d) + ' (' + usd(FC.dip.amount) + ').' : null,
       L ? '' : null, L ? mName(L.m) + ': earned ' + usd(L.earned) + ', costs ' + usd(L.costs) + ', left over ' + usd(L.left) + '. Cleaner pay was ' + (L.cleanerPct == null ? 'n/a' : L.cleanerPct + '%') + ' of what came in (target: under 45%).' : null,
       debtTotal ? 'Debts: ' + usd(debtTotal) + ' in all.' : null, planLine ? 'Plan items done: ' + planLine + '.' : null].filter(function (x) { return x != null; }).join('\n');
-    return { through: S.through || '', stale: S.staleDays || 0, numbers: P, payrollAvg: payrollAvg, linked: FC.linked, start: FC.start, startAt: FC.startAt, forecast: FC, pastDue: pastDue,
+    return { through: S.through || '', stale: S.staleDays || 0, numbers: P, payrollAvg: payrollAvg, linked: FC.linked, start: FC.start, startAt: FC.startAt, forecast: FC, limits: LIM, pastDue: pastDue,
       review: L ? { month: L.m, earned: L.earned, costs: L.costs, left: L.left, ownerTake: L.ownerTake, cleanerPct: L.cleanerPct, prev: Lp ? { month: Lp.m, earned: Lp.earned, costs: Lp.costs, left: Lp.left, ownerTake: Lp.ownerTake, cleanerPct: Lp.cleanerPct } : null } : null,
       margin: S.months.slice(-4).map(function (m) { return { m: m.m, pct: m.cleanerPct, partial: m.partial }; }), afford: afford, took: took,
       owner: { year: yr, out: own('out', 'Owner pay & transfers'), back: own('in', 'Owner money in'), irs: own('out', 'Taxes (IRS)') }, debts: debtList, debtTotal: debtTotal,
       over: over.slice(0, 15), overTotal: round(over.reduce(function (t, j) { return t + j.overMonth; }, 0)), lost: lost.slice(0, 25), lostTotal: round(lost.reduce(function (t, c) { return t + c.month; }, 0)), lostCount: lost.length, note: note };
+  }
+  /* ---------- monthly limits: what each kind of spending may use this month, how much is used, in plain words ---------- */
+  var LIMIT_OWNER = '_owner';
+  function limitsData(tx, S, P, now, afford) {
+    var today = ymd(now), ym = today.slice(0, 7), through = S.through || '', covered = through >= ym + '-01', dim = new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7), 0)).getUTCDate(), dayN = +today.slice(8, 10);
+    var lims = P.limits || {}, keys = {}, thisM = function (t) { return t.date.slice(0, 7) === ym; };
+    var prev = [1, 2, 3].map(function (i) { return monthAdd(ym, -i); }).filter(function (m) { return tx.some(function (t) { return t.date.slice(0, 7) === m; }); });
+    tx.forEach(function (t) { if (t.direction === 'out' && COSTS.indexOf(t.grp) >= 0 && t.grp !== 'Cleaner pay' && prev.indexOf(t.date.slice(0, 7)) >= 0) keys[t.grp] = 1; });
+    Object.keys(lims).forEach(function (k) { if (k !== LIMIT_OWNER) keys[k] = 1; });
+    var spentIn = function (k, inM) { return round(tx.reduce(function (s, t) { if (!inM(t)) return s; if (k === LIMIT_OWNER) return s + (t.grp === 'Owner pay & transfers' && t.direction === 'out' ? num(t.amount) : t.grp === 'Owner money in' && t.direction === 'in' ? -num(t.amount) : 0); return t.direction === 'out' && t.grp === k ? s + num(t.amount) : s; }, 0)); };
+    var up25 = function (x) { return Math.ceil(x / 25) * 25; };
+    var rows = [LIMIT_OWNER].concat(Object.keys(keys).sort()).map(function (k) {
+      var avg = prev.length ? prev.reduce(function (s, m) { return s + spentIn(k, function (t) { return t.date.slice(0, 7) === m; }); }, 0) / prev.length : 0;
+      var suggest = k === LIMIT_OWNER ? (afford != null ? Math.max(0, Math.floor(afford / 50) * 50) : up25(avg)) : up25(avg);
+      var limit = lims[k] === 0 || lims[k] ? num(lims[k]) : null, spent = covered ? spentIn(k, thisM) : 0, pct = limit ? Math.round(spent / limit * 100) : null;
+      var status = limit == null ? 'none' : spent >= limit ? 'over' : spent >= 0.8 * limit ? 'near' : spent > limit * dayN / dim * 1.25 && dayN < dim - 3 ? 'fast' : 'ok';
+      return { key: k, name: k === LIMIT_OWNER ? 'Owner pay' : k, limit: limit, suggest: suggest, usual: round(avg), spent: spent, left: limit == null ? null : round(limit - spent), pct: pct, status: status,
+        pace: limit == null || !covered || dayN < 5 ? null : round(spent / dayN * dim) };
+    }).filter(function (r) { return r.limit != null || r.usual > 0 || r.key === LIMIT_OWNER; });
+    var M = S.months.filter(function (m) { return m.m === ym; })[0];
+    return { month: ym, covered: covered, through: through, daysLeft: dim - dayN + 1, rows: rows, set: rows.some(function (r) { return r.limit != null; }),
+      cleaner: { pct: covered && M ? M.cleanerPct : null, target: num(P.cleanerTarget || 45) } };
   }
   function pages(q) { var all = [], go = function (from) { return q().range(from, from + 999).then(function (r) { var rows = saved(r) || []; all = all.concat(rows); return rows.length === 1000 && from < 9000 ? go(from + 1000) : all; }); }; return go(0); }
   function loadPlan() {
@@ -1219,6 +1256,14 @@
     },
     removeHot: function (id) { return sb.from('client_hot').update({ active: false }).eq('id', String(id)).select('id').then(function (r) { saved(r, 'That note was already removed.'); }).then(fresh); },
   };
+  /* What the phone notifications and the bell read about money: the forecast's low point, safe to take, and each limit. Saved whenever the plan is worked out. */
+  function watchData(p) {
+    var F = p.forecast, L = p.limits;
+    return { known: F.known, cushion: F.cushion, dip: F.dip ? { d: F.dip.d, amount: F.dip.amount } : null, low30: F.low30, safe: F.safe ? F.safe.week : null, planned: F.safe ? F.safe.planned : null,
+      nextPay: F.nextPay ? { d: F.nextPay.d, amount: F.nextPay.amount } : null, month: L.month, covered: L.covered,
+      limits: L.rows.filter(function (r) { return r.limit != null; }).map(function (r) { return { key: r.key, name: r.name, limit: r.limit, spent: r.spent, status: r.status }; }) };
+  }
+  function saveWatch(p) { if (!ME || ['owner', 'bookkeeper'].indexOf(ME.role) < 0) return; sb.from('money_watch').upsert({ id: true, at: new Date().toISOString(), data: watchData(p) }, { onConflict: 'id' }).select('id').then(function () {}, function () {}); }
   /* Change part of the plan's saved numbers, keeping the rest. Read fresh first, so two people's changes don't undo each other. */
   function savePlanValue(patch) {
     return sb.from('money_settings').select('value').eq('key', 'plan').limit(1).then(function (r) {
@@ -1228,7 +1273,12 @@
   function numIn(v, lo, hi, what, blank) { if (v === '' || v == null) { if (blank) return null; throw new Error(what + ' needs a number.'); } var x = Number(String(v).replace(/[$,%\s]/g, '')); if (isNaN(x) || x < lo || x > hi) throw new Error(what + ' should be between ' + lo + ' and ' + hi + '.'); return Math.round(x * 100) / 100; }
   var PLANFN = {
     getJobHours: function () { return jobHours().then(JSON.stringify); },
-    getPlan: function () { return loadPlan().then(JSON.stringify); },
+    getPlan: function () { return loadPlan().then(function (p) { saveWatch(p); return JSON.stringify(p); }); },
+    /* Keep the money check the phone notifications read up to date: rework it in the background if it's more than 18 hours old. */
+    refreshWatch: function () {
+      if (!ME || ['owner', 'bookkeeper'].indexOf(ME.role) < 0) return Promise.resolve('{}');
+      return sb.from('money_watch').select('at').limit(1).then(function (r) { var w = (r.data || [])[0]; if (w && Date.now() - time(w.at) < 18 * 36e5) return '{}'; return PLANFN.getPlan().then(function () { return '{"refreshed":true}'; }); });
+    },
     savePlanNumbers: function (f) {
       f = f || {};
       var v = { payRate: numIn(f.payRate, 10, 80, 'The pay rate'), taxPct: numIn(f.taxPct, 0, 50, 'The tax set-aside'), payroll: numIn(f.payroll, 0, 50000, 'Weekly cleaner pay', true), balance: numIn(f.balance, -100000, 1000000, 'The bank balance', true) };
@@ -1250,6 +1300,12 @@
       [].concat(f.clientRates || []).slice(0, 20).forEach(function (x) { var person = clean(x && x.person, 120), client = clean(x && x.client, 120); if (!person && !client) return;
         if (!person || !client) throw new Error('A client rate needs both the person and the client.'); list.push({ person: person, client: client, rate: numIn(x.rate, 0, 150, 'The rate for ' + person + ' at ' + client) }); });
       return savePlanValue({ rates: rates, clientRates: list });
+    },
+    /* Monthly limits: a dollar limit for owner pay and each kind of spending (blank: no limit), and the cleaner pay target as a share of what came in. */
+    saveLimits: function (f) {
+      f = f || {}; var lim = {};
+      Object.keys(f.limits || {}).slice(0, 30).forEach(function (k) { var key = k === LIMIT_OWNER ? k : clean(k, 60), x = f.limits[k]; if (!key || x === '' || x == null) return; lim[key] = numIn(x, 0, 500000, 'The limit for ' + (key === LIMIT_OWNER ? 'owner pay' : key)); });
+      return savePlanValue({ limits: lim, cleanerTarget: numIn(f.cleanerTarget == null || f.cleanerTarget === '' ? 45 : f.cleanerTarget, 10, 90, 'The cleaner pay target') });
     },
     /* One-time money in or out (a refund owed, a repair). It counts on its day, and on today if its day passed and it's still on the list. */
     addForecastItem: function (f) {
@@ -1353,5 +1409,5 @@
     signOut: signOut,
     email: function () { return email; },
   };
-  window.HUBNEW = { version: CFG.version, _clashes: clashes };
+  window.HUBNEW = { version: CFG.version, _clashes: clashes, _limits: function (tx, P, afford) { return limitsData(tx, spendData(tx, new Date()), Object.assign({}, PLAN_DEFAULT, P || {}), new Date(), afford); } };
 })();

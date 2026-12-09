@@ -398,6 +398,11 @@ details.hrs>.body{padding:4px 15px 10px}
 .fcamt{font-weight:600;white-space:nowrap} .oktxt{color:var(--ok)}
 .fchelp{margin-top:12px;padding:12px 14px;border-radius:12px;background:var(--warn-bg)} .fchelp h4{margin:0 0 6px;font-size:15px} .fchelp p{margin:6px 0;font-size:13.5px;line-height:1.45} .fcul{margin:4px 0 0;padding-left:18px}
 .fcnote{border-top:1px solid var(--tp-line);margin-top:10px}
+.lim-safe .lim-big{font:700 34px/1.1 var(--tp-display,inherit);margin:0 0 6px;font-variant-numeric:tabular-nums} .lim-why{margin:0;font-size:14.5px;line-height:1.5} .lim-how{margin:8px 0 0;font-size:12.5px;color:var(--tp-ink3)}
+.limrow{padding:10px 0;border-top:1px solid var(--tp-line)} .limrow:first-child{border-top:0}
+.limtop{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:14.5px} .limsub{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;font-size:12.5px;color:var(--tp-ink2);margin-top:4px}
+.limbar{height:8px;border-radius:99px;background:var(--well,var(--tp-line));margin-top:7px;overflow:hidden} .limbar i{display:block;height:100%;border-radius:99px;background:var(--ok)} .limbar i.near,.limbar i.fast{background:var(--warn)} .limbar i.over{background:var(--bad)}
+.lim-home .limlist{margin:0 0 10px 64px;padding:0;list-style:none;font-size:13px} .lim-home .limlist li{margin:2px 0}
 .fcchk{display:flex;align-items:center;gap:10px;margin-top:14px;font-size:14.5px;min-height:44px} .fcchk input{width:22px;height:22px}
 .fcrates{display:flex;flex-direction:column;gap:8px} .fcrate{display:flex;align-items:center;gap:10px} .fcrate>span:first-child{flex:1;font-size:14px} .fcrate .money{width:120px}
 .fccr{grid-template-columns:1fr 1fr 96px;margin-top:8px}
@@ -841,6 +846,17 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     var mineOpen = e.mine.filter(function (x) { return x.status === 'Needs entry'; }).length;
     return '<div class="glass cta">' + row({ tile: tile('plus'), title: 'Add an expense', sub: (me.bookkeeperName ? 'It goes to ' + esc(me.bookkeeperName) + ' to enter in Jobber.' : 'It goes on the list to enter in Jobber.') + (mineOpen ? ' ' + mineOpen + ' of yours waiting.' : ''), attrs: 'data-addexp' }) + '</div>';
   }
+  /* Home: the money limits at a glance, for the owner and the bookkeeper. */
+  function limitsCard() {
+    if (!(D.me.owner || D.me.bookkeeper)) return '';
+    var W = D.watch, m0 = function (n) { return (n < 0 ? '-' : '') + money(Math.abs(n)); };
+    if (!W) return '<div class="glass cta tp-rise lim-home" style="--i:1">' + row({ tile: tile('wallet'), title: 'Spending limits', sub: 'Open Money, Plan to see what\'s safe to take and set monthly limits.', attrs: 'data-go="money" data-seg-go="plan"' }) + '</div>';
+    var bad = (W.limits || []).filter(function (l) { return W.covered && (l.status === 'over' || l.status === 'near'); });
+    var sub = W.known ? (W.safe > 0 ? 'Checking stays above the ' + money(W.cushion) + ' cushion for the next 30 days.' : 'Hold off: checking is heading below the ' + money(W.cushion) + ' cushion.') : 'Add today\'s checking balance on Money, Plan.';
+    var lines = bad.map(function (l) { return '<li class="' + (l.status === 'over' ? 'badtxt' : 'warntxt') + '">' + esc(l.name) + ': ' + m0(l.spent) + ' of ' + m0(l.limit) + (l.status === 'over' ? ', over' : '') + '</li>'; }).join('');
+    return '<div class="glass cta tp-rise lim-home" style="--i:1">' + row({ tile: tile('wallet', W.known && W.safe <= 0 ? 'tp-red' : ''), title: W.known ? 'Safe to take this week: ' + m0(W.safe) : 'Safe to take this week', sub: sub,
+      sub2: bad.length ? '' : (W.limits && W.limits.length ? 'All monthly limits on track.' : 'No monthly limits set yet.'), attrs: 'data-go="money" data-seg-go="plan"' }) + (lines ? '<ul class="limlist">' + lines + '</ul>' : '') + '</div>';
+  }
   function renderOverview() {
     var c = D.cash, o = D.owed, u = D.unbilled, e = D.expenses, s = D.schedule, hrs = D.hours;
     var hero = '';
@@ -894,7 +910,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     var hiring = '<div class="hide-compact">' + sect('Hiring', goBtn('more', 'Details', 'hiring')) + '<div class="glass">' +
       (hs ? row({ tile: tile('user'), title: plural(hs.apps7, 'application') + ' this week', sub: hs.unread + ' not opened, ' + plural(hs.msgsUnread, 'unread message'), attrs: 'data-go="more" data-seg-go="hiring"' }) : empty('Indeed counts update every 30 minutes.')) + '</div></div>';
 
-    $('#tab-overview').innerHTML = '<div class="cols wide"><div><div class="tp-overlap">' + hero + '</div>' + todoCard() + tiles + '</div>' +
+    $('#tab-overview').innerHTML = '<div class="cols wide"><div><div class="tp-overlap">' + hero + '</div>' + limitsCard() + todoCard() + tiles + '</div>' +
       '<div>' + (attention() ? '<div class="tp-rise att" style="--i:1">' + attention() + '</div>' : '') + today + collect + inquiries + '</div></div>';
     var att = $('#tab-overview .att'); if (att && window.innerWidth >= 900) att.classList.add('tp-overlap');
   }
@@ -1336,9 +1352,45 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     $('#faSave').addEventListener('click', function () { this.disabled = true; var f = { dir: ($('#faDir .on') || {}).dataset ? $('#faDir .on').dataset.v : 'out', name: $('#faName').value, d: $('#faDate').value, amount: $('#faAmt').value.trim() };
       call('addForecastItem', [f]).then(function (j) { PLAN = JSON.parse(j); TG.closeSheet(); renderMoney(); TG.toast('Added'); }).catch(function (x) { fcAdd((x && x.message) || 'That didn\'t save.', f); }); });
   }
+  /* ---------- limits: what's safe to take, and what each kind of spending may use this month ---------- */
+  function limitsView(P) {
+    var F = P.forecast, S = F.safe, L = P.limits, html = '', m0 = function (n) { return (n < 0 ? '-' : '') + money(Math.abs(n)); };
+    var word = { over: ['Over', 'bad'], near: ['Close', 'warn'], fast: ['Spending fast', 'warn'], ok: ['On track', 'ok'] };
+    html += sect('Safe to take this week', '<button type="button" data-fcset>Settings</button>');
+    if (!S) html += '<div class="glass pad lim-safe"><p class="lim-why"><b>Add today\'s checking balance</b> to see how much you can take out this week. <button type="button" class="tp-btn tp-sm" data-plannumbers>Add it</button></p></div>';
+    else html += '<div class="glass pad lim-safe"><p class="lim-big ' + (S.week <= 0 ? 'badtxt' : '') + '">' + m0(S.week) + '</p><p class="lim-why">' +
+      (S.week <= 0 ? 'Hold off on owner pay this week. Even without it, checking is heading to ' + m0(S.low.amount + S.planned) + ' by ' + esc(dayName(S.low.d)) + ', under the ' + money(F.cushion) + ' cushion.'
+        : S.room >= 0 ? 'You can move up to <b>' + m0(S.week) + '</b> to your own account this week and checking still stays above the <b>' + money(F.cushion) + '</b> cushion for the next 30 days. That\'s your usual ' + m0(S.planned) + ' plus ' + m0(S.room) + ' of room.'
+        : 'Take at most <b>' + m0(S.week) + '</b> this week, ' + m0(-S.room) + ' less than your usual ' + m0(S.planned) + ', so checking stays above the <b>' + money(F.cushion) + '</b> cushion through ' + esc(dayName(S.low.d)) + '.') +
+      '</p><p class="lim-how">Worked out from the checking forecast below: the lowest checking gets in the next 30 days, minus the cushion, plus the owner pay already planned for this week.</p></div>';
+    html += sect('Monthly limits', '<button type="button" data-limset>' + (L.set ? 'Change limits' : 'Set limits') + '</button>', esc(monthName(L.month, true)));
+    var body = '';
+    if (!L.covered) body += '<div class="note" style="margin:0 0 8px">The bank lines stop at ' + esc(fmtDate(L.through)) + ', before this month started, so nothing is counted yet. Link the bank (Money, Spending) to keep limits current.</div>';
+    if (!L.set) body += '<p class="lim-why" style="margin:0 0 10px">A limit is the most a kind of spending should use in a month. Here\'s what each has run lately. Tap <b>Set limits</b> to use these or change them.</p>';
+    body += L.rows.map(function (r) {
+      if (r.limit == null) return '<div class="limrow"><div class="limtop"><b>' + esc(r.name) + '</b><span class="muted">' + (r.key === '_owner' ? 'Suggested ' : 'Usually ') + money(r.key === '_owner' ? r.suggest : r.usual) + ' a month</span></div>' + (L.covered ? '<div class="limsub">' + m0(r.spent) + ' so far this month · no limit set</div>' : '') + '</div>';
+      var w = word[r.status] || word.ok, pct = Math.min(100, r.pct || 0);
+      var say = r.status === 'over' ? 'Over by ' + m0(-r.left) + '.' : m0(r.left) + ' left for ' + plural(L.daysLeft, 'day') + '.' + (r.status === 'fast' && r.pace ? ' At this pace, about ' + money(r.pace) + ' by month end.' : '');
+      return '<div class="limrow"><div class="limtop"><b>' + esc(r.name) + '</b>' + pill(w[0], w[1]) + '</div><div class="limbar"><i class="' + r.status + '" style="width:' + pct + '%"></i></div>' +
+        '<div class="limsub"><span>' + m0(r.spent) + ' of ' + m0(r.limit) + '</span><span>' + esc(say) + '</span></div></div>'; }).join('');
+    if (L.cleaner.pct != null) body += '<div class="limrow"><div class="limtop"><b>Cleaner pay</b>' + pill(L.cleaner.pct > L.cleaner.target ? 'Over the aim' : 'On track', L.cleaner.pct > L.cleaner.target ? 'warn' : 'ok') + '</div><div class="limsub"><span>' + L.cleaner.pct + '% of what came in this month</span><span>Aim: under ' + L.cleaner.target + '%</span></div></div>';
+    body += '<div class="note" style="border-top:1px solid var(--tp-line)">Counted from the bank lines for this month. Owner pay is what moved to your own accounts, minus what you put back. Notifications at 80% and when a limit is passed: turn them on in Settings, Phone notifications.</div>';
+    return html + '<div class="glass pad">' + body + '</div>';
+  }
+  function limitsForm(err) {
+    var L = PLAN.limits;
+    TG.sheet(TG.sheetHead('Monthly limits', 'The most each kind of spending should use in a month. Leave one blank for no limit.') +
+      L.rows.map(function (r) { return '<label class="fcrate"><span>' + esc(r.name) + '<small class="muted" style="display:block;font-size:12px">' + (r.key === '_owner' ? 'What the business can afford: ' + money(r.suggest) : 'Usually ' + money(r.usual) + ' a month') + '</small></span><span class="money"><input class="tp-input" data-lim="' + esc(r.key) + '" inputmode="decimal" placeholder="' + esc(String(r.suggest)) + '" value="' + esc(r.limit == null ? '' : r.limit) + '" aria-label="Limit for ' + esc(r.name) + '"></span></label>'; }).join('') +
+      '<label class="tp-label" for="limCl">Cleaner pay aim, % of what comes in</label><input class="tp-input" id="limCl" inputmode="decimal" value="' + esc(L.cleaner.target) + '">' +
+      '<div class="tp-err" id="limErr" role="alert"' + (err ? '' : ' hidden') + '>' + esc(err || '') + '</div><div class="acts"><button type="button" class="tp-btn" id="limSave">Save</button>' + (L.set ? '' : '<button type="button" class="tp-btn tp-ghost" id="limSuggest">Use the suggestions</button>') + '<button type="button" class="tp-btn tp-ghost" data-close>Cancel</button></div>');
+    var send = function (useSuggest) { var lim = {}; $$('[data-lim]').forEach(function (i) { lim[i.dataset.lim] = useSuggest && !i.value.trim() ? i.placeholder : i.value.trim(); });
+      call('saveLimits', [{ limits: lim, cleanerTarget: $('#limCl').value.trim() }]).then(function (j) { PLAN = JSON.parse(j); TG.closeSheet(); renderMoney(); TG.toast('Saved'); load('getHubData').catch(function () {}); }).catch(function (x) { limitsForm((x && x.message) || 'That didn\'t save.'); }); };
+    $('#limSave').addEventListener('click', function () { this.disabled = true; send(false); });
+    if ($('#limSuggest')) $('#limSuggest').addEventListener('click', function () { this.disabled = true; send(true); });
+  }
   function planView() {
     if (!PLAN) { if (!planErr) loadPlanPage(); return '<div class="glass">' + (planErr ? empty(planErr, '<div><button type="button" class="tp-btn" data-planretry>Try again</button></div>') : TP.loading('Working out the plan…')) + '</div>'; }
-    var P = PLAN, R = P.review, html = '', numBtn = '<button type="button" data-plannumbers>Change the numbers</button>';
+    var P = PLAN, R = P.review, html = limitsView(P), numBtn = '<button type="button" data-plannumbers>Change the numbers</button>';
     if (P.stale > 40) html += '<div class="tp-banner warn" style="cursor:default"><span class="tp-bi">' + TP.svg('warn') + '</span>Bank data stops at <b>' + esc(fmtDate(P.through)) + '</b>. The review, the pay number and the bills below are only as fresh as that. Link the bank or load the latest file on the Spending tab.</div>';
     if (R) {
       html += sect('Monthly review', '', esc(monthName(R.month, true))) + '<div class="tp-stats">' + stat('Earned', money(R.earned), R.prev ? esc(monthName(R.prev.month)) + ' ' + money(R.prev.earned) : '') + stat('Business costs', money(R.costs), R.prev ? esc(monthName(R.prev.month)) + ' ' + money(R.prev.costs) : '') +
@@ -2475,6 +2527,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     if (t.closest('[data-planretry]')) { PLAN = null; planErr = ''; renderMoney(); return; }
     if (t.closest('[data-plannumbers]')) { planNumbers(); return; }
     if (t.closest('[data-fcset]')) { fcSettings(); return; }
+    if (t.closest('[data-limset]')) { limitsForm(); return; }
     if (t.closest('[data-fcrates]')) { fcRates(); return; }
     if (t.closest('[data-fcadd]')) { fcAdd(); return; }
     var fn = t.closest('[data-fcnav]'); if (fn) { fcNav(fn.dataset.fcnav); return; }
@@ -2670,7 +2723,8 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
   /* ---------- start ---------- */
   function start() {
     $('#loading').innerHTML = '<div class="glass tp-overlap">' + TP.loading('Loading the hub…') + '</div>';
-    load('getHubData').then(function (d) { if (d.version && d.built !== d.version) refresh(); checkUpdate().catch(function () {}); }).catch(function (err) {
+    load('getHubData').then(function (d) { if (d.version && d.built !== d.version) refresh(); checkUpdate().catch(function () {});
+      if (d.me && (d.me.owner || d.me.bookkeeper)) call('refreshWatch').then(function (j) { if (/refreshed/.test(j)) load('getHubData').catch(function () {}); }).catch(function () {}); }).catch(function (err) {
       $('#loading').innerHTML = '<div class="glass tp-overlap">' + empty('The hub didn\'t load: ' + ((err && err.message) || err), '<div><button type="button" class="tp-btn" data-retry>Try again</button></div>') + '</div>';
       $('#updated').innerHTML = '<span class="syncdot bad"></span><span>Not loaded</span>';
     });
