@@ -382,6 +382,26 @@ details.fold>summary::after{content:"";width:8px;height:8px;border-right:2px sol
 details.fold[open]>summary::after{transform:rotate(-135deg);margin-bottom:-4px}
 details.fold>.body{border-top:1px solid var(--tp-line);background:var(--well)}
 details.hrs>.body{padding:4px 15px 10px}
+.fc .fcline{margin:0 0 8px;font-size:14.5px;line-height:1.45;color:var(--tp-ink2)} .fc .fcline b{color:var(--tp-ink)} .fc .fcbig{font-size:17px;color:var(--tp-ink)}
+.fcctl{display:flex;gap:6px;align-items:center;margin:12px 0 6px} .fcctl .sp{flex:1}
+.fcchart{width:100%;height:230px;touch-action:pan-y;user-select:none;-webkit-user-select:none;cursor:grab;overflow:hidden} .fcchart svg{display:block}
+.fcgrid{stroke:var(--tp-line);stroke-width:1} .fcgrid.v{stroke-dasharray:2 4} .fcgrid.zero{stroke:var(--bad);stroke-width:1.5}
+.fcy,.fcx{fill:var(--tp-ink3);font-size:11px;font-family:inherit} .fcy{text-anchor:end} .fcx{text-anchor:middle}
+.fcexp{fill:none;stroke:var(--c1);stroke-width:2.5;stroke-linejoin:round} .fcsure{fill:none;stroke:var(--c2);stroke-width:2;stroke-dasharray:6 4}
+.fccush{stroke:var(--warn);stroke-width:1.5;stroke-dasharray:3 3} .fclow{fill:var(--c1)} .fcdot{fill:var(--tp-ink);stroke:var(--c1);stroke-width:2} .fcpickline{stroke:var(--tp-ink2);stroke-width:1}
+.fcpick{margin:4px 0 6px;font-size:13.5px;color:var(--tp-ink2);min-height:1.3em}
+.fclegend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12.5px;color:var(--tp-ink2);margin-bottom:10px} .fclegend .k{display:inline-block;width:18px;height:0;border-top:2.5px solid var(--c1);vertical-align:middle;margin-right:6px}
+.fclegend .k.sure{border-top:2px dashed var(--c2)} .fclegend .k.cush{border-top:1.5px dashed var(--warn)}
+.fclist{border-top:1px solid var(--tp-line);margin-top:4px} .fclisthead{font-size:12.5px;color:var(--tp-ink3);padding:8px 0 4px}
+.fcitem{display:flex;align-items:center;gap:10px;padding:7px 0 7px 10px}
+.fcdate{font-size:12.5px;font-weight:700;color:var(--tp-ink2);padding:10px 0 2px;border-top:1px solid var(--tp-line)} .fcitem .tp-t{flex:1;min-width:0} .fcitem .tp-t b{display:block;font-size:14px} .fcitem .tp-t span{font-size:12px;color:var(--tp-ink3)}
+.fcamt{font-weight:600;white-space:nowrap} .oktxt{color:var(--ok)}
+.fchelp{margin-top:12px;padding:12px 14px;border-radius:12px;background:var(--warn-bg)} .fchelp h4{margin:0 0 6px;font-size:15px} .fchelp p{margin:6px 0;font-size:13.5px;line-height:1.45} .fcul{margin:4px 0 0;padding-left:18px}
+.fcnote{border-top:1px solid var(--tp-line);margin-top:10px}
+.fcchk{display:flex;align-items:center;gap:10px;margin-top:14px;font-size:14.5px;min-height:44px} .fcchk input{width:22px;height:22px}
+.fcrates{display:flex;flex-direction:column;gap:8px} .fcrate{display:flex;align-items:center;gap:10px} .fcrate>span:first-child{flex:1;font-size:14px} .fcrate .money{width:120px}
+.fccr{grid-template-columns:1fr 1fr 96px;margin-top:8px}
+@media (max-width:420px){ .fcitem .tp-btn{padding:6px 10px} .fccr{grid-template-columns:1fr 1fr} .fccr .money{grid-column:1/3} }
 .wkspan{font-size:12px;color:var(--tp-ink2);white-space:nowrap}
 .hday{display:flex;justify-content:space-between;gap:10px;padding:9px 0 3px;font-size:13.5px;border-top:1px solid var(--tp-line)} .hday:first-child{border-top:0}
 .hday b{font-weight:650} .hday .num{font-weight:650} .hday.off{color:var(--tp-ink3)} .hday.off b{font-weight:500}
@@ -585,11 +605,11 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
 <div id="gate" hidden></div>
 
 <script src="vendor/supabase.js"></script>
-<script src="hub.js?v=2026.11.29.9"></script>
+<script src="hub.js?v=2026.12.9.1"></script>
 <script>
 (function () {
   'use strict';
-  var PAGE_VERSION = '2026.11.29.9';
+  var PAGE_VERSION = '2026.12.9.1';
   var D = null;
 
   /* ---------- small helpers ---------- */
@@ -1181,6 +1201,141 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
   var PLAN = null, planErr = '', planBusy = false;
   function loadPlanPage() { if (planBusy) return; planBusy = true; planErr = ''; call('getPlan').then(function (j) { PLAN = JSON.parse(j); }).catch(function (e) { planErr = (e && e.message) || 'The plan didn\'t load.'; }).then(function () { planBusy = false; renderMoney(); }); }
   function pctPill(p) { return p == null ? pill('n/a', 'plain') : pill(p + '%', p > 55 ? 'bad' : p >= 45 ? 'warn' : 'ok'); }
+  /* ---------- the checking forecast: today's checking balance, walked forward day by day ---------- */
+  var FCV = { from: 0, span: 35, pick: null };
+  function fcDay(i) { var F = PLAN.forecast, d = new Date(Date.parse(F.today + 'T12:00:00Z') + i * 864e5); return d.toISOString().slice(0, 10); }
+  function fcView(P) {
+    var F = P.forecast, NP = F.nextPay, H = F.help, out = '';
+    var head = sect('Checking forecast', '<button type="button" data-fcadd>Add one-time</button><button type="button" data-fcset>Settings</button>', F.known ? 'from ' + money(F.start) : '');
+    var start = F.known ? 'Starts from <b>' + money(F.start) + '</b> in business checking' + (F.linked ? ' (bank link' + (F.startAt ? ', ' + esc(fmtDate(F.startAt)) : '') + ')' : F.startAt ? ', typed in ' + esc(fmtDate(F.startAt)) : '') + '.'
+      : '<b>No checking balance yet.</b> The chart shows how much checking goes up or down from today. <button type="button" class="tp-btn tp-sm" data-plannumbers>Add today\'s balance</button>';
+    var left = [H.pastDue ? money(H.pastDue) + ' past due' : '', H.drafts + H.unbilled > 0.5 ? money(H.drafts + H.unbilled) + ' in drafts and finished jobs not invoiced' : ''].filter(Boolean);
+    var lines = '<p class="fcline">' + start + (left.length ? ' Not counting ' + esc(left.join(' or ')) + '.' : '') + '</p>';
+    if (F.known) lines += '<p class="fcline fcbig">Lowest in the next 30 days: <b class="' + (F.low30.amount < 0 ? 'badtxt' : F.low30.amount < F.cushion ? 'warntxt' : '') + '">' + money(F.low30.amount) + '</b> on ' + esc(dayName(F.low30.d)) + '.</p>';
+    else lines += '<p class="fcline fcbig">Biggest drop in the next 30 days: <b>' + money(F.low30.amount) + '</b> by ' + esc(dayName(F.low30.d)) + '.</p>';
+    if (NP) lines += '<p class="fcline">Cleaner pay <b>' + esc(dayName(NP.d)) + '</b>: about ' + money(NP.amount) + '. ' + (F.known ? 'After it, checking has ' + money(NP.afterSure) + ' counting only money already on its way' + (Math.abs(NP.afterExp - NP.afterSure) > 1 ? ', ' + money(NP.afterExp) + ' with money expected.' : '.') : '') + '</p>';
+    if (F.known && F.dip) out += '<div class="tp-banner ' + (F.dip.below0 ? 'bad' : 'warn') + '" style="cursor:default;margin:0 0 12px"><span class="tp-bi">' + TP.svg('warn') + '</span>Checking ' + (F.dip.below0 ? 'goes <b>below zero</b>' : 'drops below the <b>' + money(F.cushion) + '</b> cushion') + ' on <b>' + esc(dayName(F.dip.d)) + '</b> (' + money(F.dip.amount) + '). What would help is below the list.</div>';
+    if (F.stale != null && F.stale > 5 && !F.linked) out += '<div class="note" style="margin:0 0 10px">Regular bills and everyday spending come from bank lines that stop at ' + esc(fmtDate(F.bankThrough)) + '. Link the bank to keep them current.</div>';
+    out += lines + '<div class="fcctl"><button type="button" class="tp-btn tp-ghost tp-sm" data-fcnav="-7" aria-label="Back a week">‹</button><button type="button" class="tp-btn tp-ghost tp-sm" data-fcnav="today">Today</button><button type="button" class="tp-btn tp-ghost tp-sm" data-fcnav="7" aria-label="Forward a week">›</button><span class="sp"></span><button type="button" class="tp-btn tp-ghost tp-sm" data-fcnav="fit" aria-pressed="' + (FCV.span > 35) + '">' + (FCV.span > 35 ? '5 weeks' : 'Fit') + '</button></div>' +
+      '<div id="fcChart" class="fcchart" role="img" aria-label="Checking balance forecast"></div><p class="fcpick" id="fcPick" aria-live="polite"></p>' +
+      '<div class="fclegend"><span><i class="k exp"></i>With money expected</span><span><i class="k sure"></i>Only money already on its way</span>' + (F.known && F.cushion ? '<span><i class="k cush"></i>Cushion ' + money(F.cushion) + '</span>' : '') + '</div>' +
+      '<div id="fcList">' + fcList() + '</div>';
+    if (F.known && F.dip) {
+      var tips = [];
+      if (H.chase.length) tips.push('<b>Chase these first</b> (biggest and oldest):' + '<ul class="fcul">' + H.chase.map(function (c) { return '<li>' + esc(c.client) + (c.number ? ' #' + esc(c.number) : '') + ': ' + money(c.amount) + (c.late > 0 ? ', ' + c.late + ' days late' : c.due ? ', due ' + esc(fmtDate(c.due)) : '') + '</li>'; }).join('') + '</ul>');
+      if (H.drafts + H.unbilled > 0.5) tips.push('<b>Send the drafts and invoice finished jobs:</b> ' + money(H.drafts + H.unbilled) + ' is earned but not billed.');
+      if (H.owner > 0) tips.push('<b>Owner pay before ' + esc(fmtDate(F.dip.d)) + ':</b> ' + money(H.owner) + '. Moving some of it later keeps more in checking.');
+      if (H.bills.length) tips.push('<b>Biggest bills before then:</b> ' + H.bills.map(function (b) { return esc(b.name) + ' ' + money(b.amount) + ' (' + esc(fmtDate(b.d)) + ')'; }).join(', ') + '. Ask whether any can move to a later date.');
+      out += '<div class="fchelp"><h4>What would help</h4>' + tips.map(function (t) { return '<p>' + t + '</p>'; }).join('') + '</div>';
+    }
+    var pay = F.pay.fixed ? 'a set ' + money(P.numbers.payroll) + ' a week' : 'hours booked and clocked × each person\'s rate' + (F.pay.ratio !== 1 ? ', adjusted ' + (F.pay.ratio > 1 ? 'up ' : 'down ') + Math.round(Math.abs(F.pay.ratio - 1) * 100) + '% to match what was really paid over the last ' + F.pay.ratioWeeks + ' pay days' : '');
+    out += '<div class="note fcnote">An estimate. <b>Money in:</b> Jobber payouts already on the way (sure), open invoices on their due date and booked visits on the day (expected), each landing 2 business days later, less ' + P.numbers.feePct + '% card fees' + (F.capital ? ' and ' + F.capital.hold + '% held for ' + esc(F.capital.lender) + (F.capital.off ? ' until about ' + esc(fmtDate(F.capital.off)) : '') : '') + '. ' +
+      '<b>Money out:</b> cleaner pay on ' + esc(P.numbers.payDay) + 's for the week ' + (P.numbers.payLag ? 'before last' : 'just finished') + ' (' + pay + '), regular bills on their usual day, debt payments, owner pay (' + money(F.owner.week) + ' a week on ' + esc(F.owner.days.join(' and ')) + ')' + (P.numbers.taxWeek ? ', tax savings' : '') + ', and about ' + money(F.daily) + ' a day of everyday spending. ' +
+      'Something due in the last 10 days that the bank hasn\'t shown yet counts today; tap <b>It\'s paid</b> if it already went out.' + (F.capital && F.capital.balance ? ' Keep ' + esc(F.capital.lender) + '\'s balance current under Debts.' : '') + '</div>';
+    return head + '<div class="glass pad fc">' + out + '</div>';
+  }
+  function fcList() {
+    var F = PLAN.forecast, a = fcDay(FCV.from), b = fcDay(FCV.from + FCV.span), list = F.items.filter(function (x) { return x.d >= a && x.d <= b; }), more = list.length > 40;
+    var sub = function (x) {
+      var w = x.who && x.who.length ? ' (' + x.who.slice(0, 3).join(', ') + (x.n > 3 ? ' and ' + (x.n - 3) + ' more' : '') + ')' : '';
+      if (x.kind === 'payout') return 'Sure · ' + plural(x.n, 'payment') + w + (x.held ? ' · ' + money(x.held) + ' held for Jobber Capital' : '');
+      if (x.kind === 'inv') return 'Expected · ' + plural(x.n, 'invoice') + ' due' + w;
+      if (x.kind === 'booked') return 'Estimate · ' + plural(x.n, 'booked visit') + w;
+      if (x.kind === 'pay') return 'Week of ' + fmtDate(x.week) + ' to ' + fmtDate(new Date(Date.parse(x.week + 'T12:00:00Z') + 6 * 864e5)) + (x.hrs ? ' · about ' + x.hrs + ' hours' : '');
+      return { bill: 'Regular bill', debt: 'Debt payment', owner: 'Owner pay', tax: 'Tax savings', once: 'One-time' }[x.kind] || '';
+    };
+    var lastD = '';
+    var rows = list.slice(0, 40).map(function (x) {
+      var dh = x.d !== lastD ? '<div class="fcdate">' + esc(fmtDate(x.d, { weekday: 'long', month: 'short', day: 'numeric' })) + '</div>' : ''; lastD = x.d;
+      var btn = x.kind === 'once' ? '<button type="button" class="tp-btn tp-ghost tp-sm" data-fconce="' + esc(x.id) + '">Remove</button>' : x.was ? '<button type="button" class="tp-btn tp-ghost tp-sm" data-fcpaid="' + esc(x.key) + '">It\'s paid</button>' : '';
+      return dh + '<div class="fcitem"><span class="tp-t"><b>' + esc(x.name) + '</b><span>' + esc(sub(x)) + (x.was ? ' · <i class="warntxt" style="font-style:normal">due ' + esc(fmtDate(x.was)) + ', not in the bank yet</i>' : '') + '</span></span>' +
+        '<span class="fcamt num ' + (x.amount > 0 ? 'oktxt' : '') + '">' + (x.amount > 0 ? '+' : '−') + money(Math.abs(x.amount)) + '</span>' + btn + '</div>'; }).join('');
+    return '<div class="fclist"><div class="fclisthead">In view: ' + esc(fmtDate(a)) + ' to ' + esc(fmtDate(b)) + (PLAN.forecast.daily ? ' · plus about ' + money(PLAN.forecast.daily) + ' a day of everyday spending' : '') + '</div>' + (rows || '<div class="empty">Nothing in or out in these days.</div>') + (more ? '<div class="note">Showing the first 40. Drag the chart to see later days.</div>' : '') + '</div>';
+  }
+  function fcDraw() {
+    var el = $('#fcChart'); if (!el || !PLAN || !PLAN.forecast) return;
+    var F = PLAN.forecast, N = F.days.length, W = Math.max(280, el.clientWidth || 600), Hh = 230, L = 58, R = 10, T = 14, B = 26;
+    FCV.span = Math.min(FCV.span, N - 1); FCV.from = Math.max(0, Math.min(FCV.from, N - 1 - FCV.span));
+    var a = FCV.from, b = a + FCV.span, xs = function (i) { return L + (i - a) / FCV.span * (W - L - R); }, lo = Infinity, hi = -Infinity;
+    for (var i = a; i <= b; i++) { lo = Math.min(lo, F.days[i][0], F.days[i][1]); hi = Math.max(hi, F.days[i][0], F.days[i][1]); }
+    if (F.known && F.cushion) { lo = Math.min(lo, F.cushion); hi = Math.max(hi, F.cushion); } lo = Math.min(lo, 0); hi = Math.max(hi, 0); if (hi - lo < 100) hi = lo + 100;
+    var step = Math.pow(10, Math.floor(Math.log10((hi - lo) / 4))), nice = [1, 2, 2.5, 5, 10].map(function (m) { return m * step; }).filter(function (s) { return (hi - lo) / s <= 5; })[0] || step * 10;
+    lo = Math.floor(lo / nice) * nice; hi = Math.ceil(hi / nice) * nice;
+    var ys = function (v) { return T + (hi - v) / (hi - lo) * (Hh - T - B); }, path = function (k) { var d = ''; for (var i = a; i <= b; i++) d += (i === a ? 'M' : 'L') + xs(i).toFixed(1) + ' ' + ys(F.days[i][k]).toFixed(1); return d; };
+    var g = '', short = function (v) { var x = Math.abs(v); return (v < 0 ? '−' : '') + '$' + (x >= 1000 ? (Math.round(x / 100) / 10) + 'k' : Math.round(x)); };
+    for (var v = lo; v <= hi + 0.01; v += nice) g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + ys(v).toFixed(1) + '" y2="' + ys(v).toFixed(1) + '" class="fcgrid' + (v === 0 ? ' zero' : '') + '"/><text x="' + (L - 6) + '" y="' + (ys(v) + 4).toFixed(1) + '" class="fcy">' + short(v) + '</text>';
+    var every = FCV.span > 200 ? 'm' : FCV.span > 60 ? 'w2' : 'w', lastX = -99;
+    for (var j = a; j <= b; j++) { var dj = fcDay(j), dd = new Date(dj + 'T12:00:00Z'), ok = every === 'm' ? dd.getUTCDate() === 1 : dd.getUTCDay() === 0 && (every === 'w' || Math.floor(j / 7) % 2 === 0);
+      if (ok && xs(j) - lastX > 46) { lastX = xs(j); g += '<line x1="' + xs(j).toFixed(1) + '" x2="' + xs(j).toFixed(1) + '" y1="' + T + '" y2="' + (Hh - B) + '" class="fcgrid v"/><text x="' + xs(j).toFixed(1) + '" y="' + (Hh - 8) + '" class="fcx">' + esc(dd.toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: every === 'm' ? undefined : 'numeric' })) + '</text>'; } }
+    if (F.known && F.cushion) g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + ys(F.cushion).toFixed(1) + '" y2="' + ys(F.cushion).toFixed(1) + '" class="fccush"/>';
+    g += '<path d="' + path(0) + '" class="fcsure"/><path d="' + path(1) + '" class="fcexp"/>';
+    var mi = a; for (var k = a; k <= b; k++) if (F.days[k][1] < F.days[mi][1]) mi = k;
+    g += '<circle cx="' + xs(mi).toFixed(1) + '" cy="' + ys(F.days[mi][1]).toFixed(1) + '" r="4" class="fclow"/>';
+    if (FCV.pick != null && FCV.pick >= a && FCV.pick <= b) g += '<line x1="' + xs(FCV.pick).toFixed(1) + '" x2="' + xs(FCV.pick).toFixed(1) + '" y1="' + T + '" y2="' + (Hh - B) + '" class="fcpickline"/><circle cx="' + xs(FCV.pick).toFixed(1) + '" cy="' + ys(F.days[FCV.pick][1]).toFixed(1) + '" r="4.5" class="fcdot"/>';
+    el.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + Hh + '" width="' + W + '" height="' + Hh + '" aria-hidden="true">' + g + '</svg>';
+    var pk = $('#fcPick'), p = FCV.pick != null && FCV.pick >= a && FCV.pick <= b ? FCV.pick : mi;
+    if (pk) pk.innerHTML = (p === mi && FCV.pick == null ? 'Lowest in view: ' : '') + '<b>' + esc(dayName(fcDay(p))) + '</b>: ' + money(F.days[p][1]) + (Math.abs(F.days[p][1] - F.days[p][0]) > 1 ? ' · only money on its way ' + money(F.days[p][0]) : '');
+    if (!el.dataset.wired) { el.dataset.wired = '1'; fcWire(el); }
+  }
+  /* Drag the chart sideways to move through time, as far as you like either way; tap to read a day. */
+  function fcWire(el) {
+    var st = null;
+    var dayAt = function (x) { var r = el.getBoundingClientRect(), W = r.width, L = 58, R = 10; return Math.round(FCV.from + (x - r.left - L) / (W - L - R) * FCV.span); };
+    el.addEventListener('pointerdown', function (e) { st = { x: e.clientX, from: FCV.from, moved: false, id: e.pointerId }; });
+    el.addEventListener('pointermove', function (e) { if (!st) return; var dx = e.clientX - st.x; if (!st.moved && Math.abs(dx) < 6) return;
+      if (!st.moved) { st.moved = true; try { el.setPointerCapture(st.id); } catch (x) {} }
+      var perDay = (el.getBoundingClientRect().width - 68) / FCV.span; FCV.from = st.from - Math.round(dx / perDay); fcDraw(); });
+    var up = function (e) { if (!st) return; var wasMove = st.moved; st = null;
+      if (wasMove) { var l = $('#fcList'); if (l) l.innerHTML = fcList(); } else { var i = dayAt(e.clientX); if (i >= FCV.from && i <= FCV.from + FCV.span) { FCV.pick = i; fcDraw(); } } };
+    el.addEventListener('pointerup', up); el.addEventListener('pointercancel', function () { st = null; });
+  }
+  function fcNav(how) {
+    var N = PLAN.forecast.days.length;
+    if (how === 'fit') { if (FCV.span > 35) { FCV.span = 35; FCV.from = 0; } else { FCV.span = N - 1; FCV.from = 0; } }
+    else if (how === 'today') FCV.from = 0; else FCV.from += Number(how) || 0;
+    FCV.pick = null; renderMoney();
+  }
+  function fcSettings(err) {
+    var n = PLAN.numbers, F = PLAN.forecast, v = function (x) { return esc(x == null ? '' : x); }, days = n.ownerDays || [];
+    var opt = function (val, txt, cur) { return '<option value="' + val + '"' + (String(cur) === String(val) ? ' selected' : '') + '>' + txt + '</option>'; };
+    TG.sheet(TG.sheetHead('Forecast settings', 'What the forecast takes out and when.') +
+      '<label class="tp-label" for="fcCush">Cushion: warn when checking drops below</label><div class="money"><input class="tp-input" id="fcCush" inputmode="decimal" placeholder="Blank is one week of cleaner pay (' + esc(money(F.nextPay ? F.nextPay.amount : 0)) + ')" value="' + v(n.cushion) + '"></div>' +
+      '<div class="fgrid"><div><label class="tp-label" for="fcDay">Cleaner pay leaves checking on</label><select class="tp-input" id="fcDay">' + ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(function (d) { return opt(d, d, n.payDay); }).join('') + '</select></div>' +
+      '<div><label class="tp-label" for="fcLag">It pays for</label><select class="tp-input" id="fcLag">' + opt(0, 'The week just finished', n.payLag) + opt(1, 'The week before last', n.payLag) + '</select></div></div>' +
+      '<label class="tp-label" for="fcOwner">Owner pay a week</label><div class="money"><input class="tp-input" id="fcOwner" inputmode="decimal" placeholder="Blank is the 8-week average, ' + esc(money(F.owner.avg)) + '" value="' + v(n.ownerWeek) + '"></div>' +
+      '<div class="tp-label">Owner pay goes out on</div><div class="chips" id="fcODays">' + ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(function (d) { return '<button type="button" class="chip' + (days.indexOf(d) >= 0 ? ' on' : '') + '" data-d="' + d + '" aria-pressed="' + (days.indexOf(d) >= 0) + '">' + d + '</button>'; }).join('') + '</div>' +
+      '<label class="tp-label" for="fcTax">Moved to tax savings a week</label><div class="money"><input class="tp-input" id="fcTax" inputmode="decimal" placeholder="0" value="' + v(n.taxWeek || '') + '"></div>' +
+      '<div class="fgrid"><div><label class="tp-label" for="fcFee">Jobber card fee, %</label><input class="tp-input" id="fcFee" inputmode="decimal" value="' + v(n.feePct) + '"></div><div><label class="tp-label" for="fcHold">Held for Jobber Capital, %</label><input class="tp-input" id="fcHold" inputmode="decimal" value="' + v(n.holdPct) + '"></div></div>' +
+      '<label class="fcchk"><input type="checkbox" id="fcBooked"' + (n.booked !== false ? ' checked' : '') + '> Count booked visits as money expected</label>' +
+      '<div class="tp-err" id="fcErr" role="alert"' + (err ? '' : ' hidden') + '>' + esc(err || '') + '</div><div class="acts"><button type="button" class="tp-btn" id="fcSave">Save</button><button type="button" class="tp-btn tp-ghost" data-fcrates>Pay rates</button><button type="button" class="tp-btn tp-ghost" data-close>Cancel</button></div>');
+    $('#fcODays').addEventListener('click', function (e) { var c = e.target.closest('.chip'); if (!c) return; c.classList.toggle('on'); c.setAttribute('aria-pressed', c.classList.contains('on')); });
+    $('#fcSave').addEventListener('click', function () { this.disabled = true;
+      call('saveForecast', [{ cushion: $('#fcCush').value.trim(), payDay: $('#fcDay').value, payLag: $('#fcLag').value, ownerWeek: $('#fcOwner').value.trim(), ownerDays: $$('#fcODays .chip.on').map(function (c) { return c.dataset.d; }), taxWeek: $('#fcTax').value.trim(), feePct: $('#fcFee').value.trim(), holdPct: $('#fcHold').value.trim(), booked: $('#fcBooked').checked }])
+        .then(function (j) { PLAN = JSON.parse(j); TG.closeSheet(); renderMoney(); TG.toast('Saved'); }).catch(function (x) { fcSettings((x && x.message) || 'That didn\'t save.'); }); });
+  }
+  function fcRates(err) {
+    var n = PLAN.numbers, F = PLAN.forecast, r = n.rates || {}, cr = (n.clientRates || []).concat([{}, {}]);
+    TG.sheet(TG.sheetHead('Pay rates', 'Blank uses the usual ' + money(n.payRate) + ' an hour (change it under "Change the numbers"). Put 0 for someone who isn\'t paid by the hour.') +
+      '<div class="fcrates">' + (F.people || []).map(function (p, i) { return '<label class="fcrate"><span>' + esc(p) + '</span><span class="money"><input class="tp-input" data-rate="' + esc(p) + '" inputmode="decimal" placeholder="' + esc(String(n.payRate)) + '" value="' + esc(r[p] == null ? '' : r[p]) + '" aria-label="Rate for ' + esc(p) + '"></span></label>'; }).join('') + '</div>' +
+      '<div class="tp-label" style="margin-top:14px">A different rate at one client</div><datalist id="fcClients">' + (F.clients || []).map(function (c) { return '<option value="' + esc(c) + '">'; }).join('') + '</datalist>' +
+      cr.map(function (x, i) { return '<div class="fgrid fccr" data-cr="' + i + '"><select class="tp-input" aria-label="Person"><option value="">Person</option>' + (F.people || []).map(function (p) { return '<option' + (x.person === p ? ' selected' : '') + '>' + esc(p) + '</option>'; }).join('') + '</select>' +
+        '<input class="tp-input" list="fcClients" placeholder="Client" aria-label="Client" value="' + esc(x.client || '') + '"><div class="money"><input class="tp-input" inputmode="decimal" placeholder="Rate" aria-label="Rate" value="' + esc(x.rate == null ? '' : x.rate) + '"></div></div>'; }).join('') +
+      '<div class="tp-err" id="frErr" role="alert"' + (err ? '' : ' hidden') + '>' + esc(err || '') + '</div><div class="acts"><button type="button" class="tp-btn" id="frSave">Save</button><button type="button" class="tp-btn tp-ghost" data-close>Cancel</button></div>');
+    $('#frSave').addEventListener('click', function () { this.disabled = true; var rates = {}; $$('[data-rate]').forEach(function (i) { rates[i.dataset.rate] = i.value.trim(); });
+      var list = $$('.fccr').map(function (d) { var f = d.querySelectorAll('select,input'); return { person: f[0].value, client: f[1].value.trim(), rate: f[2].value.trim() }; });
+      call('saveRates', [{ rates: rates, clientRates: list }]).then(function (j) { PLAN = JSON.parse(j); TG.closeSheet(); renderMoney(); TG.toast('Saved'); }).catch(function (x) { fcRates((x && x.message) || 'That didn\'t save.'); }); });
+  }
+  function fcAdd(err, keep) {
+    var k = keep || { dir: 'out', d: fcDay(7) };
+    TG.sheet(TG.sheetHead('Add one-time money', 'A refund you\'ll get, a repair, a deposit. It stays in the forecast until you remove it.') +
+      '<div class="seg" role="group" id="faDir"><button type="button" data-v="out" aria-pressed="' + (k.dir !== 'in') + '" class="' + (k.dir !== 'in' ? 'on' : '') + '">Going out</button><button type="button" data-v="in" aria-pressed="' + (k.dir === 'in') + '" class="' + (k.dir === 'in' ? 'on' : '') + '">Coming in</button></div>' +
+      '<label class="tp-label" for="faName">What it is</label><input class="tp-input" id="faName" maxlength="80" value="' + esc(k.name || '') + '">' +
+      '<div class="fgrid"><div><label class="tp-label" for="faDate">Date</label><input class="tp-input" id="faDate" type="date" value="' + esc(k.d || '') + '"></div><div><label class="tp-label" for="faAmt">Amount</label><div class="money"><input class="tp-input" id="faAmt" inputmode="decimal" value="' + esc(k.amount || '') + '"></div></div></div>' +
+      '<div class="tp-err" id="faErr" role="alert"' + (err ? '' : ' hidden') + '>' + esc(err || '') + '</div><div class="acts"><button type="button" class="tp-btn" id="faSave">Add</button><button type="button" class="tp-btn tp-ghost" data-close>Cancel</button></div>');
+    $('#faDir').addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) return; $$('#faDir button').forEach(function (x) { var on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); }); });
+    $('#faSave').addEventListener('click', function () { this.disabled = true; var f = { dir: ($('#faDir .on') || {}).dataset ? $('#faDir .on').dataset.v : 'out', name: $('#faName').value, d: $('#faDate').value, amount: $('#faAmt').value.trim() };
+      call('addForecastItem', [f]).then(function (j) { PLAN = JSON.parse(j); TG.closeSheet(); renderMoney(); TG.toast('Added'); }).catch(function (x) { fcAdd((x && x.message) || 'That didn\'t save.', f); }); });
+  }
   function planView() {
     if (!PLAN) { if (!planErr) loadPlanPage(); return '<div class="glass">' + (planErr ? empty(planErr, '<div><button type="button" class="tp-btn" data-planretry>Try again</button></div>') : TP.loading('Working out the plan…')) + '</div>'; }
     var P = PLAN, R = P.review, html = '', numBtn = '<button type="button" data-plannumbers>Change the numbers</button>';
@@ -1194,10 +1349,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
         '<div class="note" style="border-top:1px solid var(--tp-line)"><b>Owner took</b> is money moved from business checking to the owner\'s own accounts, minus what was moved back. IRS payments are separate. In ' + esc(P.owner.year) + ': ' + money(P.owner.out) + ' out, ' + money(P.owner.back) + ' back in, ' + money(P.owner.out - P.owner.back) + ' net. IRS ' + money(P.owner.irs) + '.</div></div>';
       if (P.afford != null) html += sect('What the business can afford to pay the owner', numBtn) + '<div class="glass">' + row({ tile: tile('wallet'), title: money(P.afford) + ' a month', sub: 'The average left over in the last two full months, minus ' + P.numbers.taxPct + '% set aside for taxes.', sub2: 'Taken on average in those months: ' + money(P.took) + (P.took > P.afford ? ', which is ' + money(P.took - P.afford) + ' more.' : '.'), right: pill(P.took > P.afford ? 'Over' : 'Within', P.took > P.afford ? 'bad' : 'ok') }) + '</div>';
     } else html += '<div class="glass">' + empty('The review needs at least one full month of bank lines.') + '</div>';
-    html += sect('13-week cash look-ahead', numBtn, P.start == null ? 'no starting balance' : 'from ' + money(P.start)) + '<div class="glass" style="overflow-x:auto"><table class="tp-table num"><thead><tr><th>Week of</th><th class="r">In</th><th class="r">Out</th><th class="r">Ends at</th></tr></thead><tbody>' +
-      P.calendar.map(function (c) { return '<tr title="' + esc(dots([c.parts.onWay ? 'on the way ' + money(c.parts.onWay) : '', c.parts.invoices ? 'invoices due ' + money(c.parts.invoices) : '', c.parts.booked ? 'booked visits ' + money(c.parts.booked) : '', 'cleaner pay ' + money(c.payroll), c.bills ? 'bills ' + money(c.bills) : ''])) + '"><td>' + esc(fmtDate(c.week)) + '</td><td class="r">' + money(c['in']) + '</td><td class="r">' + money(c.out) + '</td><td class="r">' + (c.end == null ? '·' : '<span class="' + (c.flag === 'bad' ? 'badtxt' : c.flag === 'warn' ? 'warntxt' : '') + '" style="font-weight:700">' + money(c.end) + '</span>') + '</td></tr>'; }).join('') + '</tbody></table>' +
-      '<div class="note" style="border-top:1px solid var(--tp-line)">An estimate. <b>In</b> is money on the way from Jobber, open invoices by their due date, and visits already on the schedule (counted the week after the clean). <b>Out</b> is cleaner pay (' + money(P.numbers.payroll == null || P.numbers.payroll === '' ? P.payrollAvg : P.numbers.payroll) + ' a week' + (P.numbers.payroll == null || P.numbers.payroll === '' ? ', the 8-week average' : '') + '), the regular bills on their usual day, and debt payments. Owner pay isn\'t taken out.' +
-      (P.pastDue ? ' ' + money(P.pastDue) + ' past due is not counted as coming in.' : '') + (P.start == null ? ' <b>Type in today\'s bank balance with "Change the numbers", or link the bank, to see where each week ends.</b>' : ' Red ends below zero. Amber ends with less than one week of cleaner pay.') + '</div></div>';
+    html += fcView(P);
     html += sect('Debts', '<button type="button" data-debtadd>Add a debt</button>', money(P.debtTotal)) + '<div class="glass">' + list(P.debts, function (d) { return row({ tile: tile(initial(d.lender), 'tp-red'), title: esc(d.lender), sub: dots([esc(d.kind), d.payment ? money(d.payment) + (d.every === 'week' ? ' a week' : d.every === 'month' ? ' a month' : '') : '', d.original ? 'of ' + money(d.original) : '']), sub2: esc(d.notes), right: amt(d.balance), attrs: 'data-debt="' + esc(d.id) + '"' }); }, { max: 20, empty: 'No debts on the list. Add each loan, card balance and advance.' }) + '</div>';
     html += sect('Jobs that run over', numBtn, P.over.length ? money(P.overTotal) + ' a month' : '') + '<div class="glass">' + list(P.over, function (j) { return row({ tile: tile(initial(j.client), 'tp-amber'), title: esc(j.client), sub: dots([money(j.price) + ' a clean', j.hours + ' hrs on the clock', plural(j.visits, 'clean') + ' in 60 days']), sub2: 'Cleaner pay is about ' + j.pct + '% of the price at $' + P.numbers.payRate + ' an hour.', right: '<span class="rt"><span class="amt num badtxt">' + money(j.overMonth) + '</span><span class="small muted">over, a month</span></span>' }); },
       { max: 6, empty: 'No job in the last 60 days costs more than 45% of its price in cleaner pay, going by clocked hours.' }) + '<div class="note" style="border-top:1px solid var(--tp-line)">Clocked hours times the average pay rate, against 45% of the visit\'s price. Only visits with time on the clock count. A list to reprice or re-plan, not a judgment of anyone.</div></div>';
@@ -1208,10 +1360,10 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
   }
   function planNumbers(err) {
     var n = PLAN.numbers, v = function (x) { return esc(x == null ? '' : x); };
-    TG.sheet(TG.sheetHead('The plan\'s numbers', 'These feed the pay number, the look-ahead and the jobs that run over.') +
+    TG.sheet(TG.sheetHead('The plan\'s numbers', 'These feed the pay number, the forecast and the jobs that run over.') +
       '<div class="fgrid"><div><label class="tp-label" for="pnRate">Average cleaner pay, $ an hour</label><input class="tp-input" id="pnRate" inputmode="decimal" value="' + v(n.payRate) + '"></div><div><label class="tp-label" for="pnTax">Set aside for taxes, %</label><input class="tp-input" id="pnTax" inputmode="decimal" value="' + v(n.taxPct) + '"></div></div>' +
       '<label class="tp-label" for="pnPay">Cleaner pay a week</label><div class="money"><input class="tp-input" id="pnPay" inputmode="decimal" placeholder="Blank uses the 8-week average, ' + esc(money(PLAN.payrollAvg)) + '" value="' + v(n.payroll) + '"></div>' +
-      (PLAN.linked ? '<p class="muted small" style="margin:10px 0 0">The starting balance comes from the bank link.</p>' : '<label class="tp-label" for="pnBal">Bank balance today</label><div class="money"><input class="tp-input" id="pnBal" inputmode="decimal" placeholder="Business checking" value="' + v(n.balance) + '"></div>') +
+      (PLAN.linked ? '<p class="muted small" style="margin:10px 0 0">The starting balance comes from the bank link.</p>' : '<label class="tp-label" for="pnBal">Checking balance today</label><div class="money"><input class="tp-input" id="pnBal" inputmode="decimal" placeholder="Business checking" value="' + v(n.balance) + '"></div>') +
       '<div class="tp-err" id="pnErr" role="alert"' + (err ? '' : ' hidden') + '>' + esc(err || '') + '</div><div class="acts"><button type="button" class="tp-btn" id="pnSave">Save</button><button type="button" class="tp-btn tp-ghost" data-close>Cancel</button></div>');
     $('#pnSave').addEventListener('click', function () { this.disabled = true;
       call('savePlanNumbers', [{ payRate: $('#pnRate').value, taxPct: $('#pnTax').value, payroll: $('#pnPay').value.trim(), balance: $('#pnBal') ? $('#pnBal').value.trim() : n.balance }]).then(function (j) { PLAN = JSON.parse(j); TG.closeSheet(); renderMoney(); TG.toast('Saved'); }).catch(function (x) { planNumbers((x && x.message) || 'That didn\'t save.'); }); });
@@ -1860,6 +2012,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       html += bankView();
     }
     $('#tab-money').innerHTML = html;
+    if (v === 'plan' && PLAN && PLAN.forecast) fcDraw();
   }
 
   /* ---------- Spending: the bank's money in and out, and what stands out. Owner and bookkeeper only. ---------- */
@@ -2321,6 +2474,12 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     if (t.closest('[data-banklink]')) { openBankLink(); return; }
     if (t.closest('[data-planretry]')) { PLAN = null; planErr = ''; renderMoney(); return; }
     if (t.closest('[data-plannumbers]')) { planNumbers(); return; }
+    if (t.closest('[data-fcset]')) { fcSettings(); return; }
+    if (t.closest('[data-fcrates]')) { fcRates(); return; }
+    if (t.closest('[data-fcadd]')) { fcAdd(); return; }
+    var fn = t.closest('[data-fcnav]'); if (fn) { fcNav(fn.dataset.fcnav); return; }
+    var fp = t.closest('[data-fcpaid]'); if (fp) { fp.disabled = true; call('markForecastPaid', [fp.dataset.fcpaid]).then(function (j) { PLAN = JSON.parse(j); renderMoney(); TG.toast('Taken out of the forecast'); }).catch(function (x) { fp.disabled = false; TG.toast((x && x.message) || 'That didn\'t save.'); }); return; }
+    var fo = t.closest('[data-fconce]'); if (fo) { if (fo.dataset.sure !== '1') { fo.dataset.sure = '1'; fo.textContent = 'Tap again'; return; } fo.disabled = true; call('removeForecastItem', [fo.dataset.fconce]).then(function (j) { PLAN = JSON.parse(j); renderMoney(); TG.toast('Removed'); }).catch(function (x) { fo.disabled = false; TG.toast((x && x.message) || 'That didn\'t save.'); }); return; }
     if (t.closest('[data-debtadd]')) { debtForm(null); return; }
     var db = t.closest('[data-debt]'); if (db) { debtForm(db.dataset.debt); return; }
     if (t.closest('#noteCopy')) { var nt = $('#noteText').textContent; (navigator.clipboard ? navigator.clipboard.writeText(nt) : Promise.reject()).then(function () { TG.toast('Copied. Paste it into an email or a message.'); }, function () { TG.toast('Press and hold the note to copy it.'); }); return; }
