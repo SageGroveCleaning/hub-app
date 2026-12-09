@@ -816,10 +816,48 @@
     pushTest: function () { return server('push', { action: 'test' }, 'The test didn\'t send. Try again.').then(JSON.stringify); },
   };
 
+  /* A.I.V.A. can make any change the hub's own screens make. Each action still waits for the person's Approve, then runs here as them,
+     so the database's rules decide what goes through. Not here on purpose: anything that contacts a client or a cleaner, marks a client
+     as texted, writes to Jobber, or handles the bank's sign-in token. [label, argument names in order, money only] */
+  var AIVA_ACTIONS = {
+    saveSupply: ['Add or change a supply item', ['form']], setSupplyCell: ['Change one cell on the supplies list', ['id', 'field', 'value']], setSupplyOrder: ['Move a supply order along', ['id', 'step', 'form']],
+    addSupplyLocation: ['Add a supplies location', ['name', 'copyFrom']], removeSupply: ['Take an item off the supplies list', ['id']],
+    saveTodo: ['Add or change a to-do', ['form']], setTodoDone: ['Tick or untick a to-do', ['id', 'done']], removeTodo: ['Remove a to-do', ['id']], addTodoNote: ['Add a note to a to-do', ['id', 'body']], deleteTodoNote: ['Delete a to-do note', ['id', 'noteId']],
+    sortBankTx: ['Sort a bank line', ['id', 'form'], 1], nameBankTx: ['Name cleaner payments', ['ids', 'name'], 1], syncBank: ['Check the bank for new lines now', [], 1], pickBankAccounts: ['Pick which bank account the hub follows', ['ids'], 1], unlinkBank: ['Unlink the bank', [], 1],
+    setNotify: ['Turn a kind of notice on or off in the bell', ['kind', 'on']], setPush: ['Turn a kind of phone notification on or off', ['kind', 'on']],
+    saveCleaner: ['Add or change a cleaner', ['f']], removeCleaner: ['Take a cleaner off the list', ['id']], setOfficeJobber: ['Match an office person to their Jobber name', ['personId', 'name']],
+    saveDays: ['Set a cleaner\'s open days and hours', ['personId', 'f']], addUnavailable: ['Add unavailable dates', ['personId', 'f']], removeUnavailable: ['Remove unavailable dates', ['id']],
+    putOffers: ['Put next week\'s job offers up', []], okConflict: ['OK a schedule clash', ['visitId', 'personId', 'reason']], saveApplicant: ['Add or change an applicant', ['f']],
+    addHot: ['Add a hot zone note to a client', ['clientId', 'name', 'tag', 'note']], removeHot: ['Remove a hot zone note', ['id']], undoOutreach: ['Take back a "texted" mark', ['id']], seeFeedback: ['Mark client feedback as read', []],
+    patchPlan: ['Change the plan\'s numbers and settings', ['f'], 1], addForecastItem: ['Add one-time money to the forecast', ['f'], 1], removeForecastItem: ['Remove a one-time item', ['id'], 1],
+    markForecastPaid: ['Mark a forecast item as paid', ['key'], 1], saveDebt: ['Add, change or remove a debt', ['f'], 1],
+  };
+  var AIVA_VIEWS = ['plan', 'spending', 'job_timing', 'team', 'hours', 'notices', 'outreach', 'bank_link', 'client', 'todo_notes'];
+  function capJson(x, n) { var j = JSON.stringify(x); return j.length > (n || 15000) ? j.slice(0, n || 15000) + ' …(cut short)' : j; }
   var ASSIST = {
+    getAivaActions: function () { var o = {}; Object.keys(AIVA_ACTIONS).forEach(function (k) { o[k] = AIVA_ACTIONS[k][0]; }); return JSON.stringify(o); },
+    /* A page the assistant reads as this person sees it. Runs without asking: it changes nothing. */
+    aivaView: function (view, a) {
+      a = a || {}; var money = ME && (ME.role === 'owner' || ME.role === 'bookkeeper');
+      if (AIVA_VIEWS.indexOf(view) < 0) throw new Error('No such view.');
+      if (['plan', 'spending', 'bank_link'].indexOf(view) >= 0 && !money) return Promise.resolve('Not available from this sign-in.');
+      if (view === 'plan') return loadPlan().then(function (p) { saveWatch(p); var F = Object.assign({}, p.forecast), cut = F.today ? dPlus(F.today, 45) : '';
+        delete F.days; F.items = (F.items || []).filter(function (x) { return x.d <= cut; }).map(function (x) { return { d: x.d, name: x.name, amount: x.amount, cert: x.cert, key: x.key, id: x.id || undefined, was: x.was || undefined }; });
+        return capJson({ settings: p.numbers, forecast: F, limits: p.limits, review: p.review, afford: p.afford, owner_took_avg: p.took, owner_year: p.owner, debts: p.debts, debt_total: p.debtTotal, jobs_that_run_over: p.over.slice(0, 8), clients_who_stopped: p.lost.slice(0, 8), weekly_note: p.note }, 20000); });
+      if (view === 'spending') return (TX ? Promise.resolve(TX) : loadTx()).then(function (tx) { var S = spendData(tx, new Date()); return capJson({ through: S.through, months: S.months.slice(-6), ytd: S.ytd, insights: S.insights, groups: S.groups.map(function (g) { return { name: g.name, total: g.total, this_month: g.cur, usual_by_now: g.usual, categories: g.cats.slice(0, 8) }; }), recurring: S.recurring.slice(0, 20), to_sort: S.toSort.slice(0, 25), to_sort_count: S.toSortCount, unnamed_cleaner_payments: S.noName }); });
+      if (view === 'job_timing') return jobHours().then(function (h) { return capJson(Object.assign({}, h, { rows: h.rows.map(function (r) { var x = Object.assign({}, r); delete x.list; delete x.url; return x; }) })); });
+      if (view === 'team') return Promise.resolve(capJson(LAST && LAST.team));
+      if (view === 'hours') return Promise.resolve(capJson(LAST && LAST.hours));
+      if (view === 'notices') return Promise.resolve(capJson(LAST && LAST.notices && LAST.notices.items));
+      if (view === 'outreach') return loadOutreach().then(function (o) { return capJson({ review: o.review.map(function (r) { return { id: r.id, name: r.name, first: r.first }; }), quiet: o.quiet.map(function (r) { return { id: r.id, name: r.name, last: r.last, often: r.often, price: r.price }; }), texted: o.texted, feedback: o.feedback }); });
+      if (view === 'bank_link') return BANKLINK.getBankLink();
+      if (view === 'client') { if (!a.id) throw new Error('Which client? Give its id.'); return CLIENT.getClient(String(a.id)).then(function (j) { return j.length > 15000 ? j.slice(0, 15000) : j; }); }
+      if (view === 'todo_notes') { if (!a.id) throw new Error('Which to-do? Give its id.'); return TODO.getTodoNotes(String(a.id)); }
+    },
     askAssistant: function (messages) { return server('assistant', { messages: messages }, 'The assistant didn\'t answer. Check your connection and try again.').then(JSON.stringify); },
     runAssistantChange: function (name, a) {
       a = a || {}; var ok = function () { return '{"ok":true}'; };
+      if (AIVA_VIEWS.indexOf(name) >= 0) throw new Error('A view isn\'t a change.');
       if (name === 'add_todo') return TODO.saveTodo({ title: a.title, detail: a.detail, people: who(a.people), cadence: a.repeats, due: a.due }).then(ok);
       if (name === 'set_todo_done') return TODO.setTodoDone(a.id, !!a.done).then(ok);
       if (name === 'add_todo_note') return TODO.addTodoNote(a.id, a.note).then(ok);
@@ -828,6 +866,14 @@
       if (name === 'supply_order_step') return SUPPLY.setSupplyOrder(a.id, a.step, { qty: a.qty, cost: a.cost, have: a.have }).then(ok);
       if (name === 'sort_bank_line') return (TX ? Promise.resolve() : loadTx()).then(function () { return SPEND.sortBankTx(a.id, { grp: a.group, category: a.category, type: a.type || 'Business', paidTo: a.paid_to, notes: a.notes, same: !!a.same_text, contains: a.same_text }); }).then(ok);
       if (name === 'name_cleaner_payments') return SPEND.nameBankTx(a.ids, a.name).then(ok);
+      if (name === 'hub_action') {
+        var c = AIVA_ACTIONS[a.action]; if (!c) throw new Error('That kind of change isn\'t available.');
+        if (c[2] && !(ME && (ME.role === 'owner' || ME.role === 'bookkeeper'))) throw new Error('That change is for the owner and the bookkeeper.');
+        var got = a.args && typeof a.args === 'object' ? a.args : {}, args = Array.isArray(a.args) ? a.args : c[1].map(function (k) { return got[k]; });
+        if (a.action === 'saveTodo' && args[0]) args[0] = Object.assign({}, args[0], { people: who(args[0].people || args[0].for || []) });
+        var doer = SUPPLY[a.action] || TODO[a.action] || SPEND[a.action] || NOTICE[a.action] || PUSH[a.action] || TEAMFN[a.action] || BANKLINK[a.action] || PLANFN[a.action] || OUTFN[a.action] || HOTFN[a.action];
+        return (a.action === 'sortBankTx' && !TX ? loadTx() : Promise.resolve()).then(function () { return doer.apply(null, args); }).then(ok);
+      }
       throw new Error('That kind of change isn\'t available.');
     },
     /* What the page needs to describe a bank line on an approval card. */
@@ -1300,6 +1346,34 @@
       [].concat(f.clientRates || []).slice(0, 20).forEach(function (x) { var person = clean(x && x.person, 120), client = clean(x && x.client, 120); if (!person && !client) return;
         if (!person || !client) throw new Error('A client rate needs both the person and the client.'); list.push({ person: person, client: client, rate: numIn(x.rate, 0, 150, 'The rate for ' + person + ' at ' + client) }); });
       return savePlanValue({ rates: rates, clientRates: list });
+    },
+    /* Change any of the plan's numbers and settings at once, keeping everything not named. Used by A.I.V.A.; the same checks as the screens. */
+    patchPlan: function (f) {
+      f = f || {}; var has = function (k) { return Object.prototype.hasOwnProperty.call(f, k); }, v = {}, blank = function (x) { return x === '' || x == null; };
+      if (has('payRate')) v.payRate = numIn(f.payRate, 10, 80, 'The pay rate');
+      if (has('taxPct')) v.taxPct = numIn(f.taxPct, 0, 50, 'The tax set-aside');
+      if (has('payroll')) v.payroll = numIn(f.payroll, 0, 50000, 'Weekly cleaner pay', true);
+      if (has('balance')) { v.balance = numIn(f.balance, -100000, 1000000, 'The bank balance', true); v.balanceAt = v.balance == null ? '' : new Date().toISOString(); }
+      if (has('cushion')) v.cushion = numIn(f.cushion, 0, 1000000, 'The cushion', true);
+      if (has('payDay')) { if (FWD.indexOf(f.payDay) < 0) throw new Error('The pay day is Sun, Mon, Tue, Wed, Thu, Fri or Sat.'); v.payDay = f.payDay; }
+      if (has('payLag')) v.payLag = Number(f.payLag) === 1 ? 1 : 0;
+      if (has('ownerWeek')) v.ownerWeek = numIn(f.ownerWeek, 0, 50000, 'Owner pay a week', true);
+      if (has('ownerDays')) { var od = [].concat(f.ownerDays || []).filter(function (d) { return FWD.indexOf(d) >= 0; }); if (!od.length) throw new Error('Pick at least one day for owner pay.'); v.ownerDays = od; }
+      if (has('taxWeek')) v.taxWeek = numIn(f.taxWeek, 0, 20000, 'Tax savings a week', true) || 0;
+      if (has('feePct')) v.feePct = numIn(f.feePct, 0, 10, 'The card fee');
+      if (has('holdPct')) v.holdPct = numIn(f.holdPct, 0, 50, 'The Jobber Capital hold');
+      if (has('booked')) v.booked = f.booked !== false;
+      if (has('cleanerTarget')) v.cleanerTarget = numIn(f.cleanerTarget, 10, 90, 'The cleaner pay target');
+      var lim = has('limits') && f.limits && typeof f.limits === 'object' ? f.limits : null, rates = has('rates') && f.rates && typeof f.rates === 'object' ? f.rates : null, cr = null;
+      if (has('clientRates')) { cr = []; [].concat(f.clientRates || []).slice(0, 20).forEach(function (x) { var person = clean(x && x.person, 120), client = clean(x && x.client, 120); if (!person && !client) return;
+        if (!person || !client) throw new Error('A client rate needs both the person and the client.'); cr.push({ person: person, client: client, rate: numIn(x.rate, 0, 150, 'The rate for ' + person + ' at ' + client) }); }); }
+      var limOut = {}, rateOut = {};
+      if (lim) Object.keys(lim).slice(0, 30).forEach(function (k) { var key = k === LIMIT_OWNER || /^owner/i.test(k) ? LIMIT_OWNER : clean(k, 60); limOut[key] = blank(lim[k]) ? null : numIn(lim[k], 0, 500000, 'The limit for ' + k); });
+      if (rates) Object.keys(rates).slice(0, 60).forEach(function (k) { var name = clean(k, 120); if (name) rateOut[name] = blank(rates[k]) ? null : numIn(rates[k], 0, 150, 'The rate for ' + name); });
+      if (!Object.keys(v).length && !lim && !rates && !cr) throw new Error('Nothing to change.');
+      return savePlanValue(function (cur) {
+        var out = Object.assign({}, v), merge = function (base, add) { var m = Object.assign({}, base || {}); Object.keys(add).forEach(function (k) { if (add[k] == null) delete m[k]; else m[k] = add[k]; }); return m; };
+        if (lim) out.limits = merge(cur.limits, limOut); if (rates) out.rates = merge(cur.rates, rateOut); if (cr) out.clientRates = cr; return out; });
     },
     /* Monthly limits: a dollar limit for owner pay and each kind of spending (blank: no limit), and the cleaner pay target as a share of what came in. */
     saveLimits: function (f) {

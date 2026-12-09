@@ -177,8 +177,31 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
   ok(/Result: Saved\./.test(await text(s.page, '#chatLog')), 'the assistant is told it saved');
   await s.page.fill('#chatText', 'add one more'); await s.page.click('#chatSend'); await s.page.waitForTimeout(500); await s.page.click('#chatLog [data-chgno]'); await s.page.waitForTimeout(700);
   ok(/Result: The person tapped Skip/.test(await text(s.page, '#chatLog')), 'Skip changes nothing and tells the assistant');
+  await s.page.fill('#chatText', 'what does the forecast say'); await s.page.click('#chatSend'); await s.page.waitForTimeout(1200);
+  ok(/Result: Not available from this sign-in/.test(await text(s.page, '#chatLog')) && !(await s.page.$('#chatLog [data-chgyes]')), 'a view runs straight away with no card, and the manager gets no money pages');
+  await s.page.fill('#chatText', 'set my supplies limit'); await s.page.click('#chatSend'); await s.page.waitForTimeout(600); await s.page.click('#chatLog [data-chgyes]'); await s.page.waitForTimeout(900);
+  ok(/Result: It did not save: That change is for the owner and the bookkeeper/.test(await text(s.page, '#chatLog')), 'the manager can\'t approve a money change');
   await s.page.screenshot({ path: path.join(shots, 'assistant.png') }); await noSideScroll(s.page, 'assistant sheet');
   ok(!s.errs.length, 'no page errors with the top bar, bell and assistant: ' + s.errs.join(' | ')); await s.ctx.close();
+  s = await open({ role: 'owner' }); await s.page.click('#askBtn'); await s.page.waitForTimeout(250);
+  await s.page.fill('#chatText', 'what does the forecast say'); await s.page.click('#chatSend'); await s.page.waitForTimeout(1800);
+  ok(/Result: \{"settings"/.test(await text(s.page, '#chatLog')) && !(await s.page.$('#chatLog [data-chgyes]')), 'the owner\'s view of the plan comes back to A.I.V.A. without a card');
+  await s.page.fill('#chatText', 'set my supplies limit'); await s.page.click('#chatSend'); await s.page.waitForTimeout(600);
+  ok(/Set the supplies limit to \$300 a month/.test(await text(s.page, '#chatLog .chg')) && /Change the plan.s numbers/.test(await text(s.page, '#chatLog .chg')), 'a hub action shows its plain summary and exactly what it changes');
+  await s.page.screenshot({ path: path.join(shots, 'assistant-action.png') });
+  await s.page.click('#chatLog [data-chgyes]'); await s.page.waitForTimeout(900);
+  let ap = await s.page.evaluate(() => window.HUBCALL('getPlan').then(JSON.parse)); ok(ap.numbers.limits.Supplies === 300 && ap.numbers.cushion === 2500 && /Result: Saved\./.test(await text(s.page, '#chatLog')), 'approving a hub action saves it');
+  const rc = (n, a) => s.page.evaluate(([n2, a2]) => window.HUBCALL('runAssistantChange', [n2, a2]).then(x => x, e => ({ err: e.message })), [n, a]);
+  let ra = await rc('hub_action', { action: 'logOutreach', args: {} }); ok(/isn.t available/.test(ra.err), 'marking a client as texted is not something A.I.V.A. can do');
+  ra = await rc('hub_action', { action: 'patchPlan', args: { f: { payRate: '30' } } }); ap = await s.page.evaluate(() => window.HUBCALL('getPlan').then(JSON.parse));
+  ok(ap.numbers.payRate === 30 && ap.numbers.limits.Supplies === 300 && ap.numbers.cushion === 2500, 'a partial plan change keeps every other setting');
+  ra = await rc('hub_action', { action: 'patchPlan', args: { f: { limits: { Supplies: '' }, rates: { 'Alex Sample': '35' } } } }); ap = await s.page.evaluate(() => window.HUBCALL('getPlan').then(JSON.parse));
+  ok(ap.numbers.limits.Supplies === undefined && ap.numbers.rates['Alex Sample'] === 35, 'a blank limit removes it; a rate is added without touching the others');
+  ra = await rc('hub_action', { action: 'patchPlan', args: { f: { payDay: 'Someday' } } }); ok(/pay day is/.test(ra.err), 'a hub action is checked the same way as the screens');
+  ra = await rc('hub_action', { action: 'saveTodo', args: { form: { title: 'Check the van tires', people: ['Morgan', 'Casey'] } } }); let hdO = await s.page.evaluate(() => window.HUBCALL('getHubData').then(JSON.parse));
+  ok(ra === '{"ok":true}' && hdO.todos.items.some(x => /van tires/.test(x.title) && x.shared), 'a to-do from a hub action goes to the people named by first name');
+  const acts = await s.page.evaluate(() => window.HUBCALL('getAivaActions').then(JSON.parse)); ok(Object.keys(acts).length >= 35 && acts.patchPlan && acts.putOffers && !acts.logOutreach && !acts.linkBank, 'A.I.V.A. can reach every change the screens make, except contacting people and the bank sign-in');
+  ok(!s.errs.length, 'no page errors with A.I.V.A. actions: ' + s.errs.join(' | ')); await s.ctx.close();
   // the team: cleaners, open days, unavailable dates, clashes, job offers, hiring
   s = await open({ role: 'manager' });
   const runT = (fn, args) => s.page.evaluate(([f, a]) => window.HUBCALL(f, a).then(x => { try { return JSON.parse(x); } catch (e) { return x; } }, e => ({ err: e.message })), [fn, args]);
@@ -291,8 +314,9 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
   pl = await runP('getPlan', []); ok(pl.linked && pl.start === 4200.5 && pl.forecast.linked && pl.forecast.start === 4200.5, 'with the bank linked, the forecast starts from the bank\'s balance');
   await s.page.click('#nav [data-tab="money"]'); await s.page.click('#tab-money .seg [data-v="plan"]'); await s.page.waitForTimeout(900);
   const pv = await text(s.page, '#tab-money'); ok(/monthly review/i.test(pv) && /checking forecast/i.test(pv) && /debts/i.test(pv) && /jobs that run over/i.test(pv) && /regular clients who stopped/i.test(pv) && /weekly note/i.test(pv), 'Plan page shows every section');
+  await s.page.waitForSelector('#fcChart svg', { timeout: 8000 }).catch(() => {});
   await noSideScroll(s.page, 'plan'); await s.page.screenshot({ path: path.join(shots, 'plan.png'), fullPage: true });
-  ok(await s.page.$('#fcChart svg path.fcexp') && await s.page.$('#fcChart svg path.fcsure') && (await s.page.$$('#fcList .fcitem')).length >= 5 && /Lowest in the next 30 days/.test(pv), 'the forecast draws both lines and lists what is coming in and going out');
+  ok(await s.page.$('#fcChart svg path.fcexp') && await s.page.$('#fcChart svg path.fcsure') && (await s.page.$$('#fcList .fcitem')).length >= 5 && /(Lowest|Biggest drop) in the next 30 days/.test(await text(s.page, '#tab-money')), 'the forecast draws both lines and lists what is coming in and going out');
   const head0 = await text(s.page, '.fclisthead'); await s.page.click('[data-fcnav="7"]'); await s.page.waitForTimeout(200); ok((await text(s.page, '.fclisthead')) !== head0, 'the forward button moves the forecast a week');
   { const box = await (await s.page.$('#fcChart')).boundingBox(); await s.page.mouse.move(box.x + box.width * 0.7, box.y + 100); await s.page.mouse.down(); await s.page.mouse.move(box.x + box.width * 0.2, box.y + 100, { steps: 8 }); await s.page.mouse.up(); await s.page.waitForTimeout(200);
     const head1 = await text(s.page, '.fclisthead'); ok(head1 !== head0 && /In view/.test(head1), 'dragging the chart moves through time'); }

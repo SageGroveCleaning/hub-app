@@ -610,11 +610,11 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
 <div id="gate" hidden></div>
 
 <script src="vendor/supabase.js"></script>
-<script src="hub.js?v=2026.12.9.2"></script>
+<script src="hub.js?v=2026.12.9.3"></script>
 <script>
 (function () {
   'use strict';
-  var PAGE_VERSION = '2026.12.9.2';
+  var PAGE_VERSION = '2026.12.9.3';
   var D = null;
 
   /* ---------- small helpers ---------- */
@@ -1215,7 +1215,8 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
 
   /* ---------- the money plan: the monthly review, what the business can pay, the 13-week look-ahead, debts, jobs that run over, clients who stopped ---------- */
   var PLAN = null, planErr = '', planBusy = false;
-  function loadPlanPage() { if (planBusy) return; planBusy = true; planErr = ''; call('getPlan').then(function (j) { PLAN = JSON.parse(j); }).catch(function (e) { planErr = (e && e.message) || 'The plan didn\'t load.'; }).then(function () { planBusy = false; renderMoney(); }); }
+  var PLAN_AT = 0;
+  function loadPlanPage() { if (planBusy) return; planBusy = true; planErr = ''; call('getPlan').then(function (j) { PLAN = JSON.parse(j); PLAN_AT = Date.now(); }).catch(function (e) { planErr = (e && e.message) || 'The plan didn\'t load.'; }).then(function () { planBusy = false; renderMoney(); }); }
   function pctPill(p) { return p == null ? pill('n/a', 'plain') : pill(p + '%', p > 55 ? 'bad' : p >= 45 ? 'warn' : 'ok'); }
   /* ---------- the checking forecast: today's checking balance, walked forward day by day ---------- */
   var FCV = { from: 0, span: 35, pick: null };
@@ -1327,7 +1328,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     $('#fcODays').addEventListener('click', function (e) { var c = e.target.closest('.chip'); if (!c) return; c.classList.toggle('on'); c.setAttribute('aria-pressed', c.classList.contains('on')); });
     $('#fcSave').addEventListener('click', function () { this.disabled = true;
       call('saveForecast', [{ cushion: $('#fcCush').value.trim(), payDay: $('#fcDay').value, payLag: $('#fcLag').value, ownerWeek: $('#fcOwner').value.trim(), ownerDays: $$('#fcODays .chip.on').map(function (c) { return c.dataset.d; }), taxWeek: $('#fcTax').value.trim(), feePct: $('#fcFee').value.trim(), holdPct: $('#fcHold').value.trim(), booked: $('#fcBooked').checked }])
-        .then(function (j) { PLAN = JSON.parse(j); TG.closeSheet(); renderMoney(); TG.toast('Saved'); }).catch(function (x) { fcSettings((x && x.message) || 'That didn\'t save.'); }); });
+        .then(function (j) { PLAN = JSON.parse(j); PLAN_AT = Date.now(); TG.closeSheet(); renderMoney(); TG.toast('Saved'); }).catch(function (x) { fcSettings((x && x.message) || 'That didn\'t save.'); }); });
   }
   function fcRates(err) {
     var n = PLAN.numbers, F = PLAN.forecast, r = n.rates || {}, cr = (n.clientRates || []).concat([{}, {}]);
@@ -1339,7 +1340,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       '<div class="tp-err" id="frErr" role="alert"' + (err ? '' : ' hidden') + '>' + esc(err || '') + '</div><div class="acts"><button type="button" class="tp-btn" id="frSave">Save</button><button type="button" class="tp-btn tp-ghost" data-close>Cancel</button></div>');
     $('#frSave').addEventListener('click', function () { this.disabled = true; var rates = {}; $$('[data-rate]').forEach(function (i) { rates[i.dataset.rate] = i.value.trim(); });
       var list = $$('.fccr').map(function (d) { var f = d.querySelectorAll('select,input'); return { person: f[0].value, client: f[1].value.trim(), rate: f[2].value.trim() }; });
-      call('saveRates', [{ rates: rates, clientRates: list }]).then(function (j) { PLAN = JSON.parse(j); TG.closeSheet(); renderMoney(); TG.toast('Saved'); }).catch(function (x) { fcRates((x && x.message) || 'That didn\'t save.'); }); });
+      call('saveRates', [{ rates: rates, clientRates: list }]).then(function (j) { PLAN = JSON.parse(j); PLAN_AT = Date.now(); TG.closeSheet(); renderMoney(); TG.toast('Saved'); }).catch(function (x) { fcRates((x && x.message) || 'That didn\'t save.'); }); });
   }
   function fcAdd(err, keep) {
     var k = keep || { dir: 'out', d: fcDay(7) };
@@ -1350,7 +1351,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       '<div class="tp-err" id="faErr" role="alert"' + (err ? '' : ' hidden') + '>' + esc(err || '') + '</div><div class="acts"><button type="button" class="tp-btn" id="faSave">Add</button><button type="button" class="tp-btn tp-ghost" data-close>Cancel</button></div>');
     $('#faDir').addEventListener('click', function (e) { var b = e.target.closest('button'); if (!b) return; $$('#faDir button').forEach(function (x) { var on = x === b; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); }); });
     $('#faSave').addEventListener('click', function () { this.disabled = true; var f = { dir: ($('#faDir .on') || {}).dataset ? $('#faDir .on').dataset.v : 'out', name: $('#faName').value, d: $('#faDate').value, amount: $('#faAmt').value.trim() };
-      call('addForecastItem', [f]).then(function (j) { PLAN = JSON.parse(j); TG.closeSheet(); renderMoney(); TG.toast('Added'); }).catch(function (x) { fcAdd((x && x.message) || 'That didn\'t save.', f); }); });
+      call('addForecastItem', [f]).then(function (j) { PLAN = JSON.parse(j); PLAN_AT = Date.now(); TG.closeSheet(); renderMoney(); TG.toast('Added'); }).catch(function (x) { fcAdd((x && x.message) || 'That didn\'t save.', f); }); });
   }
   /* ---------- limits: what's safe to take, and what each kind of spending may use this month ---------- */
   function limitsView(P) {
@@ -1384,7 +1385,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       '<label class="tp-label" for="limCl">Cleaner pay aim, % of what comes in</label><input class="tp-input" id="limCl" inputmode="decimal" value="' + esc(L.cleaner.target) + '">' +
       '<div class="tp-err" id="limErr" role="alert"' + (err ? '' : ' hidden') + '>' + esc(err || '') + '</div><div class="acts"><button type="button" class="tp-btn" id="limSave">Save</button>' + (L.set ? '' : '<button type="button" class="tp-btn tp-ghost" id="limSuggest">Use the suggestions</button>') + '<button type="button" class="tp-btn tp-ghost" data-close>Cancel</button></div>');
     var send = function (useSuggest) { var lim = {}; $$('[data-lim]').forEach(function (i) { lim[i.dataset.lim] = useSuggest && !i.value.trim() ? i.placeholder : i.value.trim(); });
-      call('saveLimits', [{ limits: lim, cleanerTarget: $('#limCl').value.trim() }]).then(function (j) { PLAN = JSON.parse(j); TG.closeSheet(); renderMoney(); TG.toast('Saved'); load('getHubData').catch(function () {}); }).catch(function (x) { limitsForm((x && x.message) || 'That didn\'t save.'); }); };
+      call('saveLimits', [{ limits: lim, cleanerTarget: $('#limCl').value.trim() }]).then(function (j) { PLAN = JSON.parse(j); PLAN_AT = Date.now(); TG.closeSheet(); renderMoney(); TG.toast('Saved'); load('getHubData').catch(function () {}); }).catch(function (x) { limitsForm((x && x.message) || 'That didn\'t save.'); }); };
     $('#limSave').addEventListener('click', function () { this.disabled = true; send(false); });
     if ($('#limSuggest')) $('#limSuggest').addEventListener('click', function () { this.disabled = true; send(true); });
   }
@@ -1401,7 +1402,6 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
         '<div class="note" style="border-top:1px solid var(--tp-line)"><b>Owner took</b> is money moved from business checking to the owner\'s own accounts, minus what was moved back. IRS payments are separate. In ' + esc(P.owner.year) + ': ' + money(P.owner.out) + ' out, ' + money(P.owner.back) + ' back in, ' + money(P.owner.out - P.owner.back) + ' net. IRS ' + money(P.owner.irs) + '.</div></div>';
       if (P.afford != null) html += sect('What the business can afford to pay the owner', numBtn) + '<div class="glass">' + row({ tile: tile('wallet'), title: money(P.afford) + ' a month', sub: 'The average left over in the last two full months, minus ' + P.numbers.taxPct + '% set aside for taxes.', sub2: 'Taken on average in those months: ' + money(P.took) + (P.took > P.afford ? ', which is ' + money(P.took - P.afford) + ' more.' : '.'), right: pill(P.took > P.afford ? 'Over' : 'Within', P.took > P.afford ? 'bad' : 'ok') }) + '</div>';
     } else html += '<div class="glass">' + empty('The review needs at least one full month of bank lines.') + '</div>';
-    html += fcView(P);
     html += sect('Debts', '<button type="button" data-debtadd>Add a debt</button>', money(P.debtTotal)) + '<div class="glass">' + list(P.debts, function (d) { return row({ tile: tile(initial(d.lender), 'tp-red'), title: esc(d.lender), sub: dots([esc(d.kind), d.payment ? money(d.payment) + (d.every === 'week' ? ' a week' : d.every === 'month' ? ' a month' : '') : '', d.original ? 'of ' + money(d.original) : '']), sub2: esc(d.notes), right: amt(d.balance), attrs: 'data-debt="' + esc(d.id) + '"' }); }, { max: 20, empty: 'No debts on the list. Add each loan, card balance and advance.' }) + '</div>';
     html += sect('Jobs that run over', numBtn, P.over.length ? money(P.overTotal) + ' a month' : '') + '<div class="glass">' + list(P.over, function (j) { return row({ tile: tile(initial(j.client), 'tp-amber'), title: esc(j.client), sub: dots([money(j.price) + ' a clean', j.hours + ' hrs on the clock', plural(j.visits, 'clean') + ' in 60 days']), sub2: 'Cleaner pay is about ' + j.pct + '% of the price at $' + P.numbers.payRate + ' an hour.', right: '<span class="rt"><span class="amt num badtxt">' + money(j.overMonth) + '</span><span class="small muted">over, a month</span></span>' }); },
       { max: 6, empty: 'No job in the last 60 days costs more than 45% of its price in cleaner pay, going by clocked hours.' }) + '<div class="note" style="border-top:1px solid var(--tp-line)">Clocked hours times the average pay rate, against 45% of the visit\'s price. Only visits with time on the clock count. A list to reprice or re-plan, not a judgment of anyone.</div></div>';
@@ -1418,7 +1418,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       (PLAN.linked ? '<p class="muted small" style="margin:10px 0 0">The starting balance comes from the bank link.</p>' : '<label class="tp-label" for="pnBal">Checking balance today</label><div class="money"><input class="tp-input" id="pnBal" inputmode="decimal" placeholder="Business checking" value="' + v(n.balance) + '"></div>') +
       '<div class="tp-err" id="pnErr" role="alert"' + (err ? '' : ' hidden') + '>' + esc(err || '') + '</div><div class="acts"><button type="button" class="tp-btn" id="pnSave">Save</button><button type="button" class="tp-btn tp-ghost" data-close>Cancel</button></div>');
     $('#pnSave').addEventListener('click', function () { this.disabled = true;
-      call('savePlanNumbers', [{ payRate: $('#pnRate').value, taxPct: $('#pnTax').value, payroll: $('#pnPay').value.trim(), balance: $('#pnBal') ? $('#pnBal').value.trim() : n.balance }]).then(function (j) { PLAN = JSON.parse(j); TG.closeSheet(); renderMoney(); TG.toast('Saved'); }).catch(function (x) { planNumbers((x && x.message) || 'That didn\'t save.'); }); });
+      call('savePlanNumbers', [{ payRate: $('#pnRate').value, taxPct: $('#pnTax').value, payroll: $('#pnPay').value.trim(), balance: $('#pnBal') ? $('#pnBal').value.trim() : n.balance }]).then(function (j) { PLAN = JSON.parse(j); PLAN_AT = Date.now(); TG.closeSheet(); renderMoney(); TG.toast('Saved'); }).catch(function (x) { planNumbers((x && x.message) || 'That didn\'t save.'); }); });
   }
   function debtForm(id, err) {
     var d = id ? PLAN.debts.filter(function (x) { return x.id === id; })[0] : null; if (id && !d) return; d = d || { every: 'month' };
@@ -1429,7 +1429,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       '<div class="fgrid"><div><label class="tp-label" for="dbDay">Day of the month it\'s due</label><input class="tp-input" id="dbDay" inputmode="numeric" placeholder="Like 15" value="' + v('dueDay') + '"></div><div><label class="tp-label" for="dbOrig">Borrowed at the start</label><div class="money"><input class="tp-input" id="dbOrig" inputmode="decimal" placeholder="Optional" value="' + v('original') + '"></div></div></div>' +
       '<label class="tp-label" for="dbNotes">Notes</label><input class="tp-input" id="dbNotes" maxlength="500" value="' + v('notes') + '">' +
       '<div class="tp-err" id="dbErr" role="alert"' + (err ? '' : ' hidden') + '>' + esc(err || '') + '</div><div class="acts"><button type="button" class="tp-btn" id="dbSave">Save</button>' + (d.id ? '<button type="button" class="tp-btn tp-ghost" id="dbGone">Paid off, remove</button>' : '<button type="button" class="tp-btn tp-ghost" data-close>Cancel</button>') + '</div>');
-    var send = function (extra) { return call('saveDebt', [Object.assign({ id: d.id || null, lender: $('#dbLender').value, kind: $('#dbKind').value, balance: $('#dbBal').value.trim(), payment: $('#dbPay').value.trim(), every: $('#dbEvery').value, dueDay: $('#dbDay').value, original: $('#dbOrig').value.trim(), notes: $('#dbNotes').value }, extra || {})]).then(function (j) { PLAN = JSON.parse(j); TG.closeSheet(); renderMoney(); TG.toast('Saved'); }).catch(function (x) { debtForm(id, (x && x.message) || 'That didn\'t save.'); }); };
+    var send = function (extra) { return call('saveDebt', [Object.assign({ id: d.id || null, lender: $('#dbLender').value, kind: $('#dbKind').value, balance: $('#dbBal').value.trim(), payment: $('#dbPay').value.trim(), every: $('#dbEvery').value, dueDay: $('#dbDay').value, original: $('#dbOrig').value.trim(), notes: $('#dbNotes').value }, extra || {})]).then(function (j) { PLAN = JSON.parse(j); PLAN_AT = Date.now(); TG.closeSheet(); renderMoney(); TG.toast('Saved'); }).catch(function (x) { debtForm(id, (x && x.message) || 'That didn\'t save.'); }); };
     $('#dbSave').addEventListener('click', function () { this.disabled = true; send(); });
     if ($('#dbGone')) $('#dbGone').addEventListener('click', function () { if (this.dataset.sure !== '1') { this.dataset.sure = '1'; this.textContent = 'Tap again to remove'; return; } this.disabled = true; send({ remove: true }); });
   }
@@ -1518,13 +1518,21 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     if (p.name === 'supply_order_step') return ({ need: 'Flag to order: ', ordered: 'Mark as ordered: ', arrived: 'Mark as arrived: ', clear: 'Clear the order flag on ' })[a.step] + sup(a.id) + dots([a.qty ? ' ' + esc(a.qty) : '', a.cost ? '$' + esc(a.cost) : '']);
     if (p.name === 'sort_bank_line') return 'Sort the bank line <span data-bankline="' + esc(a.id) + '">' + b(a.id) + '</span> into ' + b(a.group) + ' / ' + b(a.category) + (a.paid_to ? ', paid to ' + esc(a.paid_to) : '') + (a.same_text ? '<br><span class="muted">Also every unsorted line containing "' + esc(a.same_text) + '", and keep that as a rule.</span>' : '');
     if (p.name === 'name_cleaner_payments') return 'Put the name ' + b(a.name) + ' on ' + plural((a.ids || []).length, 'cleaner payment');
+    if (p.name === 'hub_action') {
+      var det = function (v) { if (v == null || v === '') return ''; if (typeof v !== 'object') return esc(String(v)); if (Array.isArray(v)) return v.map(det).join(', ');
+        return Object.keys(v).filter(function (k) { return v[k] != null && v[k] !== ''; }).map(function (k) { return esc(k) + ': ' + det(v[k]); }).join(' · '); };
+      var args = a.args && typeof a.args === 'object' ? a.args : {}, d = Object.keys(args).map(function (k) { return det(args[k]); }).filter(Boolean).join(' · ');
+      return b(a.summary || AIVA_LABELS[a.action] || a.action) + '<br><span class="muted small">' + esc(AIVA_LABELS[a.action] || a.action) + (d ? ': ' + d : '') + '</span>';
+    }
     return esc(p.name);
   }
+  var AIVA_LABELS = {};
   function openAssistant() {
+    if (!Object.keys(AIVA_LABELS).length) call('getAivaActions').then(function (j) { AIVA_LABELS = JSON.parse(j); }).catch(function () {});
     if ($('#chatText')) chatDraft = $('#chatText').value;
     var moneyRole = D.me.owner || D.me.bookkeeper;
     var ideas = ['What needs my attention today?', 'Who owes the most, and for how long?', 'What\'s on the schedule tomorrow?', moneyRole ? 'Where did the money go this month?' : 'Which supplies need ordering?'];
-    var intro = '<p class="muted small" style="margin:0 0 10px">Ask about clients, visits, invoices, supplies or to-dos' + (moneyRole ? ', or spending' : '') + '. It reads what you can read in the hub. It can\'t change Jobber or contact anyone. Any change it suggests waits for your OK.</p>' +
+    var intro = '<p class="muted small" style="margin:0 0 10px">Ask about clients, visits, invoices, supplies or to-dos' + (moneyRole ? ', or spending' : '') + '. It reads what you can read in the hub and can make any change the hub\'s own screens can: to-dos, supplies, the team, limits, the forecast, pay rates, debts and more. It can\'t change Jobber or contact anyone. Every change waits for your OK.</p>' +
       '<div class="chips">' + ideas.map(function (q) { return '<button type="button" class="chip" data-ask="' + esc(q) + '">' + esc(q) + '</button>'; }).join('') + '</div>';
     var pend = chatPending ? chatPending.pending.map(function (p) { var r = chatPending.results[p.id];
       return '<div class="deep chg"><span class="eyebrow muted">Suggested change</span><p>' + changeText(p) + '</p>' + (r ? '<p class="muted small">' + esc(r.shown) + '</p>'
@@ -1558,9 +1566,15 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
   function chatGo() {
     chatBusy = true; chatErr = ''; chatRedraw();
     call('askAssistant', [chat]).then(function (j) {
-      var r = JSON.parse(j); chat = chat.concat(r.messages || []); chatBusy = false;
-      if (r.pending && r.pending.length) chatPending = { pending: r.pending, partial: r.partial || [], results: {}, saved: false };
-      chatKeep(); chatRedraw();
+      var r = JSON.parse(j); chat = chat.concat(r.messages || []);
+      var pend = r.pending || [], views = pend.filter(function (p) { return p.name === 'hub_view'; }), changes = pend.filter(function (p) { return p.name !== 'hub_view'; });
+      // Views change nothing, so they run straight away; the answer goes back to A.I.V.A. with any other lookups.
+      return Promise.all(views.map(function (p) { return call('aivaView', [p.input && p.input.view, p.input || {}]).then(function (t) { return t; }, function (e) { return 'That view didn\'t load: ' + ((e && e.message) || 'unknown error'); })
+        .then(function (t) { return { type: 'tool_result', tool_use_id: p.id, content: String(t || '') }; }); })).then(function (vr) {
+        var partial = (r.partial || []).concat(vr);
+        if (changes.length) { chatBusy = false; chatPending = { pending: changes, partial: partial, results: {}, saved: false }; chatKeep(); chatRedraw(); return; }
+        if (views.length) { chat.push({ role: 'user', content: partial }); return chatGo(); }
+        chatBusy = false; chatKeep(); chatRedraw(); });
     }).catch(function (e) { chatBusy = false; chatErr = (e && e.message) || 'The assistant didn\'t answer.'; chatRedraw(); });
   }
   function chatDecide(id, yes) {
@@ -1570,7 +1584,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       P.results[id] = { text: text, shown: shown }; if (ok) P.saved = true;
       if (Object.keys(P.results).length < P.pending.length) return chatRedraw();
       chat.push({ role: 'user', content: P.partial.concat(P.pending.map(function (x) { return { type: 'tool_result', tool_use_id: x.id, content: P.results[x.id].text }; })) });
-      chatPending = null; SPEND = null;
+      chatPending = null; SPEND = null; if (P.pending.some(function (x) { return x.name === 'hub_action'; }) && P.saved) PLAN = null;
       if (P.saved) load('getHubData').catch(function () {});
       chatGo();
     };
@@ -2039,7 +2053,10 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       (c.hidden ? '' : stat('Cash in, ' + m0, money(c.thisMonth), money(c.lastMonth) + ' in ' + esc(m1))) +
       stat('Not billed yet', money(u.drafts.t + u.jobs.t), plural(u.drafts.n, 'draft') + ', ' + plural(u.jobs.n, 'job')) +
       '</div>';
-    var html = hero + stats + TG.seg('money', (c.hidden ? [] : [['history', c.bank ? 'Bank' : 'History']]).concat([['todo', 'To bill'], ['owed', 'Who owes']]).concat(me.owner || me.bookkeeper ? [['spending', 'Spending', SPEND ? SPEND.toSortCount : 0], ['plan', 'Plan']] : []), v);
+    // The checking forecast sits right under the numbers at the top, for the owner and the bookkeeper, whatever tab is open.
+    if (PLAN && Date.now() - PLAN_AT > 10 * 60000) loadPlanPage();   // older than 10 minutes: rework it in the background, keep showing this one
+    var fcTop = me.owner || me.bookkeeper ? (PLAN ? fcView(PLAN) : (planErr ? '<div class="glass">' + empty(planErr, '<div><button type="button" class="tp-btn" data-planretry>Try again</button></div>') + '</div>' : (loadPlanPage(), '<div class="glass">' + TP.loading('Working out the checking forecast…') + '</div>'))) : '';
+    var html = hero + stats + fcTop + TG.seg('money', (c.hidden ? [] : [['history', c.bank ? 'Bank' : 'History']]).concat([['todo', 'To bill'], ['owed', 'Who owes']]).concat(me.owner || me.bookkeeper ? [['spending', 'Spending', SPEND ? SPEND.toSortCount : 0], ['plan', 'Plan']] : []), v);
 
     if (v === 'todo') {
       var todos = [];
@@ -2064,7 +2081,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       html += bankView();
     }
     $('#tab-money').innerHTML = html;
-    if (v === 'plan' && PLAN && PLAN.forecast) fcDraw();
+    if (PLAN && PLAN.forecast) fcDraw();
   }
 
   /* ---------- Spending: the bank's money in and out, and what stands out. Owner and bookkeeper only. ---------- */
@@ -2531,8 +2548,8 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     if (t.closest('[data-fcrates]')) { fcRates(); return; }
     if (t.closest('[data-fcadd]')) { fcAdd(); return; }
     var fn = t.closest('[data-fcnav]'); if (fn) { fcNav(fn.dataset.fcnav); return; }
-    var fp = t.closest('[data-fcpaid]'); if (fp) { fp.disabled = true; call('markForecastPaid', [fp.dataset.fcpaid]).then(function (j) { PLAN = JSON.parse(j); renderMoney(); TG.toast('Taken out of the forecast'); }).catch(function (x) { fp.disabled = false; TG.toast((x && x.message) || 'That didn\'t save.'); }); return; }
-    var fo = t.closest('[data-fconce]'); if (fo) { if (fo.dataset.sure !== '1') { fo.dataset.sure = '1'; fo.textContent = 'Tap again'; return; } fo.disabled = true; call('removeForecastItem', [fo.dataset.fconce]).then(function (j) { PLAN = JSON.parse(j); renderMoney(); TG.toast('Removed'); }).catch(function (x) { fo.disabled = false; TG.toast((x && x.message) || 'That didn\'t save.'); }); return; }
+    var fp = t.closest('[data-fcpaid]'); if (fp) { fp.disabled = true; call('markForecastPaid', [fp.dataset.fcpaid]).then(function (j) { PLAN = JSON.parse(j); PLAN_AT = Date.now(); renderMoney(); TG.toast('Taken out of the forecast'); }).catch(function (x) { fp.disabled = false; TG.toast((x && x.message) || 'That didn\'t save.'); }); return; }
+    var fo = t.closest('[data-fconce]'); if (fo) { if (fo.dataset.sure !== '1') { fo.dataset.sure = '1'; fo.textContent = 'Tap again'; return; } fo.disabled = true; call('removeForecastItem', [fo.dataset.fconce]).then(function (j) { PLAN = JSON.parse(j); PLAN_AT = Date.now(); renderMoney(); TG.toast('Removed'); }).catch(function (x) { fo.disabled = false; TG.toast((x && x.message) || 'That didn\'t save.'); }); return; }
     if (t.closest('[data-debtadd]')) { debtForm(null); return; }
     var db = t.closest('[data-debt]'); if (db) { debtForm(db.dataset.debt); return; }
     if (t.closest('#noteCopy')) { var nt = $('#noteText').textContent; (navigator.clipboard ? navigator.clipboard.writeText(nt) : Promise.reject()).then(function () { TG.toast('Copied. Paste it into an email or a message.'); }, function () { TG.toast('Press and hold the note to copy it.'); }); return; }

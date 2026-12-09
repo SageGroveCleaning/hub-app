@@ -171,6 +171,9 @@ window.HUBFAKE = (function () {
       window.FAKE_ASKED = (window.FAKE_ASKED || 0) + 1;
       var m = o.body.messages, last = m[m.length - 1], text = typeof last.content === 'string' ? last.content : '';
       if (!staff()) return Promise.resolve({ data: null, error: { context: { json: function () { return Promise.resolve({ error: 'The assistant is for the office team.' }); } } } });
+      if (/forecast/i.test(text)) return ok({ messages: [{ role: 'assistant', content: [{ type: 'tool_use', id: 'tv1', name: 'hub_view', input: { view: 'plan' } }] }], pending: [{ id: 'tv1', name: 'hub_view', input: { view: 'plan' } }], partial: [] });
+      if (/limit/i.test(text)) { var inp = { action: 'patchPlan', args: { f: { limits: { Supplies: '300' }, cushion: '2500' } }, summary: 'Set the supplies limit to $300 a month and the cushion to $2,500.' };
+        return ok({ messages: [{ role: 'assistant', content: [{ type: 'tool_use', id: 'ta1', name: 'hub_action', input: inp }] }], pending: [{ id: 'ta1', name: 'hub_action', input: inp }], partial: [] }); }
       if (/add/i.test(text)) return ok({ messages: [{ role: 'assistant', content: [{ type: 'text', text: 'Here is that to-do.' }, { type: 'tool_use', id: 'tu1', name: 'add_todo', input: { title: 'Call the vacuum repair shop', people: ['Riley', 'Morgan'], repeats: 'once' } }] }], pending: [{ id: 'tu1', name: 'add_todo', input: { title: 'Call the vacuum repair shop', people: ['Riley', 'Morgan'], repeats: 'once' } }], partial: [] });
       var res = Array.isArray(last.content) ? last.content.filter(function (b) { return b.type === 'tool_result'; })[0] : null;
       return ok({ messages: [{ role: 'assistant', content: [{ type: 'text', text: res ? 'Result: ' + res.content : '**3 invoices** are past due.\n- Town Example Office: $960' }] }], pending: [], partial: [] });
