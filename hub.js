@@ -7,7 +7,7 @@
     url: 'https://gshpvmuwjpgzmxjqiewp.supabase.co',
     key: 'sb_publishable_fVMD-KLmh2KqUX6t446dCQ_-SAspNaR',
     tz: 'America/New_York',
-    version: '2026.12.10.3',
+    version: '2026.12.10.4',
     graceMin: 10,
     answerBy: 'Thursday at 6 PM',   // when the office would like job offers answered by
     showArrivals: true,  // first clock-in against the visit's start time. Information for the office, not a score sent to anyone.
@@ -1039,7 +1039,7 @@
 
   /* ---------- the money plan: review, what the business can pay, cash look-ahead, debts, jobs that run over, clients who stopped ---------- */
   var PLAN_DEFAULT = { payRate: 25, taxPct: 15, payroll: null, balance: null, balanceAt: '',
-    cushion: null, payDay: 'Tue', payLag: 0, ownerWeek: null, ownerDays: ['Wed', 'Fri'], taxWeek: 0, feePct: 3, holdPct: 12, booked: true, rates: {}, clientRates: [], items: [], done: [] };
+    cushion: null, payDay: 'Tue', payLag: 0, ownerWeek: null, ownerDays: ['Fri'], taxWeek: 0, feePct: 3, holdPct: 12, booked: true, rates: {}, clientRates: [], items: [], done: [] };
 
   /* ---------- the checking forecast: start from the checking balance and walk forward one day at a time ----------
      Money in: Jobber payouts on the way (sure), open invoices by due date and booked visits (expected), less card fees and the Jobber Capital hold.
@@ -1186,7 +1186,7 @@
       var M = { m: mm, in: 0, pay: 0, bills: 0, owner: 0, tax: 0, spend: round(daily * (dBetween(ma, mb) + 1)), held: 0, gross: 0 };
       items.forEach(function (x) { if (x.d < ma || x.d > mb) return; var k = x.kind;
         if (x.amount > 0) { M.in += x.amount; M.held += x.held || 0; if (k === 'booked' || k === 'trend') M.gross += x.gross || 0; }
-        else if (k === 'pay') M.pay -= x.amount; else if (k === 'owner') M.owner -= x.amount; else if (k === 'tax') M.tax -= x.amount; else M.bills -= x.amount; });
+        else if (k === 'pay') { M.pay -= x.amount; M.payN = (M.payN || 0) + 1; } else if (k === 'owner') M.owner -= x.amount; else if (k === 'tax') M.tax -= x.amount; else M.bills -= x.amount; });
       ['in', 'pay', 'bills', 'owner', 'tax', 'held', 'gross'].forEach(function (k) { M[k] = round(M[k]); });
       M.left = round(M.in - M.pay - M.bills - M.spend - M.owner - M.tax); M.price8 = round(M.gross * 0.08 * feeK); M.end = days[dBetween(today, mb)][1];
       months.push(M); }

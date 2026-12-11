@@ -612,11 +612,11 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
 <div id="gate" hidden></div>
 
 <script src="vendor/supabase.js"></script>
-<script src="hub.js?v=2026.12.10.3"></script>
+<script src="hub.js?v=2026.12.10.4"></script>
 <script>
 (function () {
   'use strict';
-  var PAGE_VERSION = '2026.12.10.3';
+  var PAGE_VERSION = '2026.12.10.4';
   var D = null;
 
   /* ---------- small helpers ---------- */
@@ -1375,6 +1375,8 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     if (p8 > 50) ways.push('<b>Raise recurring prices 8%:</b> about +' + money(p8) + ' a month, with the same cleaner pay.');
     if (F.capital && held > 50) ways.push('<b>Jobber Capital ends:</b> about +' + money(held) + ' a month stays in checking once it\'s paid off' + (F.capital.off ? ' (about ' + esc(fmtDate(F.capital.off)) + ' on the balance under Debts)' : '') + '.');
     if (P.forecast.help.pastDue + P.forecast.help.drafts + P.forecast.help.unbilled > 100) ways.push('<b>Collect what\'s waiting:</b> ' + money(P.forecast.help.pastDue + P.forecast.help.drafts + P.forecast.help.unbilled) + ' once, from past-due invoices, drafts and finished jobs not invoiced.');
+    var five = M.filter(function (m) { return m.payN >= 5; }).map(function (m) { return monthName(m.m, true); });
+    if (five.length) say += '<p class="lim-how" style="margin-top:0">' + esc(five.join(' and ')) + (five.length > 1 ? ' have' : ' has') + ' five ' + esc(N.payDay) + ' pay days, so cleaner pay looks higher that month. Nothing changed per week.</p>';
     var wayHtml = ways.length ? '<div class="fchelp"><h4>What would push it up</h4>' + ways.map(function (w) { return '<p>' + w + '</p>'; }).join('') + '</div>' : '';
     return html + '<div class="glass pad">' + say + t + wayHtml + '<p class="lim-how">From the checking forecast: booked visits plus usual new work coming in, cleaner pay, regular bills and debt payments, everyday spending at the recent daily average, and the owner pay and tax savings in the forecast settings. The limits below keep each kind of spending inside it.</p></div>';
   }
