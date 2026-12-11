@@ -262,7 +262,7 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
   ok(!(await s.page.$('#putOffers')) && /manager or the owner puts offers up/.test(await text(s.page, '#tab-more')) && /Office team who clean/.test(await text(s.page, '#tab-more')), 'the bookkeeper sees offers but can\'t put them up; office team who clean has its own row');
   let pl = await runP('getPlan', []);
   let fc = pl.forecast;
-  ok(pl.review && pl.review.month === '2026-10' && pl.review.earned === 5000 && pl.review.left === 2637.46 && pl.review.cleanerPct === 40 && fc && !fc.known && fc.days.length === 730, 'plan: last full month reviewed; the forecast runs two years ahead, with no balance until one is given');
+  ok(pl.review && pl.review.month === '2026-10' && pl.review.earned === 5000 && pl.review.left === 2637.46 && pl.review.cleanerPct === 40 && fc && !fc.known && fc.days.length >= 60 && fc.days.length <= 730 && fc.days.length === Math.round((Date.parse(fc.end) - Date.parse(fc.today)) / 864e5) + 1, 'plan: last full month reviewed; the forecast runs until the booked visits run out, with no balance until one is given');
   ok(fc.items.some(x => x.kind === 'payout' && x.amount > 0 && x.cert === 'sure') && fc.items.some(x => x.kind === 'inv' && x.cert === 'expected') && fc.items.some(x => x.kind === 'booked' && x.cert === 'estimate'), 'forecast: payouts on the way are sure, open invoices and booked visits are expected');
   ok(fc.nextPay && fc.nextPay.amount > 0 && new Date(fc.nextPay.d + 'T12:00:00Z').getUTCDay() === 2 && new Date(fc.nextPay.week + 'T12:00:00Z').getUTCDay() === 0, 'forecast: cleaner pay goes out on Tuesday for a Sunday-to-Saturday week');
   ok(fc.days.every(d => d[0] <= d[1] + 0.01) && fc.items.some(x => x.kind === 'debt' && x.name === 'Made-up Capital' && new Date(x.d + 'T12:00:00Z').getUTCDay() === 1) && fc.items.some(x => x.kind === 'owner') && fc.items.some(x => x.kind === 'bill'), 'forecast: the sure line never sits above the expected one; weekly debt, owner pay and regular bills go out');
@@ -287,6 +287,17 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
     const tx = [mk('out', 'Supplies', 280), mk('out', 'Owner pay & transfers', 2600), mk('in', 'Owner money in', 500), mk('out', 'Marketing', 40), mk('in', 'Jobber payouts', 4000)];
     return window.HUBNEW._limits(tx, { limits: { Supplies: 300, _owner: 2000, Marketing: 400 } }, 1800); });
   const lrow = k => lt.rows.find(r => r.key === k);
+  const fe = await s.page.evaluate(() => { const D = 864e5, now = new Date(), at = (n, h) => new Date(now.getTime() + n * D + (h || 0) * 36e5).toISOString();
+    const vis = (n, who, client, price) => ({ id: 'v' + n + who + client, start_at: at(n), end_at: at(n, 3), all_day: false, price: price, assigned_names: who ? [who] : [], client_name: client, is_complete: n < 0, time_entry_ids: [] });
+    const V = []; for (let n = -40; n <= 120; n++) if (n % 3 === 0) { V.push(vis(n, n % 2 ? 'Pat Made-up' : '', 'Card Client', 200)); V.push(vis(n, 'Pat Made-up', 'Check Client', 100)); }
+    const pay = [{ record_type: 'JobberPaymentsCreditCardPaymentRecord', adjustment_type: 'PAYMENT', amount: 1000, entry_date: at(-5), client_name: 'Card Client' }, { record_type: 'CheckPaymentRecord', adjustment_type: 'PAYMENT', amount: 100, entry_date: at(-6), client_name: 'Check Client' }];
+    const debts = [{ id: 'c', lender: 'Jobber Capital', balance: 5000, payment: 0, payment_every: '', updated_at: at(-20) }];
+    const F = window.HUBNEW._forecast({ visits: V, pay: pay, debts: debts, P: { payRate: 20 } });
+    const ck = F.items.filter(x => x.kind === 'booked' && /check or cash/.test(x.name)), cd = F.items.filter(x => x.kind === 'booked' && !/check or cash/.test(x.name));
+    return { n: F.days.length, end: F.end, today: F.today, ck: ck.length && ck.every(x => x.amount === 100 * x.n), cd: cd.length && cd.every(x => x.amount <= 200 * x.n * 0.97 + 0.01), open: F.items.filter(x => x.kind === 'pay' && x.open > 0).length, rate: F.pay.usualRate, cap: F.capital }; });
+  ok(fe.n < 130 && fe.n >= 60 && fe.ck && fe.cd, 'forecast: stops where the booked visits run out; clients who pay by check have no card fee or Capital hold');
+  ok(fe.open > 0 && fe.rate === 20, 'forecast: visits nobody is on yet still count toward cleaner pay at the usual rate');
+  ok(fe.cap && fe.cap.held > 100 && fe.cap.held < 120 && fe.cap.left === Math.round((5000 - fe.cap.held) * 100) / 100, 'forecast: the Jobber Capital balance goes down by what Jobber has held since it was typed in');
   ok(lt.covered && lrow('Supplies').status === 'near' && lrow('Supplies').left === 20 && lrow('_owner').status === 'over' && lrow('_owner').spent === 2100 && lrow('_owner').left === -100 && lrow('Marketing').status === 'ok', 'limits: close at 80%, over past the limit, owner pay counted net of money put back');
   const ymdT = (n) => { const d = new Date(Date.now() + n * 864e5); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
   pl = await runP('addForecastItem', [{ name: '', d: ymdT(3), amount: '450' }]); ok(/Say what it is/.test(pl.err), 'a one-time item needs a name');
@@ -316,6 +327,8 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
   const pv = await text(s.page, '#tab-money'); ok(/monthly review/i.test(pv) && /checking forecast/i.test(pv) && /debts/i.test(pv) && /jobs that run over/i.test(pv) && /regular clients who stopped/i.test(pv) && /weekly note/i.test(pv), 'Plan page shows every section');
   await s.page.waitForSelector('#fcChart svg', { timeout: 8000 }).catch(() => {});
   await noSideScroll(s.page, 'plan'); await s.page.screenshot({ path: path.join(shots, 'plan.png'), fullPage: true });
+  ok(!(await s.page.isVisible('#fcList')) && /Details/.test(await text(s.page, '#fcMore > summary')), 'the list under the forecast starts folded up');
+  await s.page.click('#fcMore > summary'); await s.page.waitForTimeout(150); ok(await s.page.isVisible('#fcList'), 'tapping Details opens the list');
   ok(await s.page.$('#fcChart svg path.fcexp') && await s.page.$('#fcChart svg path.fcsure') && (await s.page.$$('#fcList .fcitem')).length >= 5 && /(Lowest|Biggest drop) in the next 30 days/.test(await text(s.page, '#tab-money')), 'the forecast draws both lines and lists what is coming in and going out');
   const head0 = await text(s.page, '.fclisthead'); await s.page.click('[data-fcnav="7"]'); await s.page.waitForTimeout(200); ok((await text(s.page, '.fclisthead')) !== head0, 'the forward button moves the forecast a week');
   { const box = await (await s.page.$('#fcChart')).boundingBox(); await s.page.mouse.move(box.x + box.width * 0.7, box.y + 100); await s.page.mouse.down(); await s.page.mouse.move(box.x + box.width * 0.2, box.y + 100, { steps: 8 }); await s.page.mouse.up(); await s.page.waitForTimeout(200);

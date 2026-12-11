@@ -7,7 +7,7 @@
     url: 'https://gshpvmuwjpgzmxjqiewp.supabase.co',
     key: 'sb_publishable_fVMD-KLmh2KqUX6t446dCQ_-SAspNaR',
     tz: 'America/New_York',
-    version: '2026.12.9.3',
+    version: '2026.12.10.1',
     graceMin: 10,
     answerBy: 'Thursday at 6 PM',   // when the office would like job offers answered by
     showArrivals: true,  // first clock-in against the visit's start time. Information for the office, not a score sent to anyone.
@@ -1051,7 +1051,11 @@
   function dDow(iso) { return new Date(iso + 'T12:00:00Z').getUTCDay(); }
   function sameName(a, b) { return String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase(); }
   function forecastData(o) {
-    var P = o.P, S = o.S, tx = o.tx, now = o.now, today = ymd(now), end = dPlus(today, FC_DAYS - 1), through = S.through || '';
+    var P = o.P, S = o.S, tx = o.tx, now = o.now, today = ymd(now), through = S.through || '';
+    // Jobber only holds booked visits about a year ahead; past the last full week of them the money in would stop while the bills carry on, so the forecast stops there.
+    var lastV = o.visits.reduce(function (m, v) { var d = ymd(new Date(v.start_at)); return d > m ? d : m; }, ''), nDays = FC_DAYS;
+    if (lastV) nDays = Math.max(60, Math.min(FC_DAYS, dBetween(today, lastV) - 6));
+    var end = dPlus(today, nDays - 1);
     var linked = !!(o.link && o.link.balance != null), start = linked ? num(o.link.balance) : (P.balance == null || P.balance === '' ? null : num(P.balance));
     var startAt = linked ? o.link.balance_at : P.balanceAt, from = startAt ? ymd(new Date(startAt)) : today; if (from > today) from = today;
     var carryFrom = dPlus(today, -10) > from ? dPlus(today, -10) : from, done = {}; (P.done || []).forEach(function (k) { done[k] = 1; });
@@ -1064,16 +1068,24 @@
       items.push(Object.assign({ d: d < today ? today : d, was: d < today ? d : '', kind: kind, key: key, name: name, amount: round(amount), cert: cert }, extra || {}));
     };
     // ---- money in ----
-    var feeK = 1 - num(P.feePct) / 100, hold = num(P.holdPct) / 100, cap = o.debts.filter(function (x) { return /jobber\s*capital/i.test(x.lender) && num(x.balance) > 0; })[0], capLeft = cap ? num(cap.balance) : 0, capOff = '';
-    var ins = {}, addIn = function (d, kind, cert, name, gross, what) { var k = kind + ':' + d, g = ins[k] = ins[k] || { d: d, kind: kind, cert: cert, name: name, gross: 0, n: 0, what: [] }; g.gross += gross; g.n++; if (what && g.what.length < 6) g.what.push(what); };
-    o.pay.forEach(function (p) { if (!viaJobber(p.record_type)) return; var eta = bankDay(ymd(new Date(p.entry_date)), method(p.record_type) === 'Bank transfer' ? 4 : 2);
+    var feeK = 1 - num(P.feePct) / 100, hold = num(P.holdPct) / 100, cap = o.debts.filter(function (x) { return /jobber\s*capital/i.test(x.lender) && num(x.balance) > 0; })[0], capLeft = cap ? num(cap.balance) : 0, capOff = '', capHeld = 0;
+    // Jobber takes the Capital hold out of every card and bank payout, so the balance goes down by itself after it was last typed in.
+    var capSince = cap && cap.updated_at ? ymd(new Date(cap.updated_at)) : '';
+    if (cap && capSince) o.pay.forEach(function (p) { var d = ymd(new Date(p.entry_date)); if (!viaJobber(p.record_type) || d <= capSince || d >= today) return; capHeld += (p.adjustment_type === 'REFUND' ? -1 : 1) * num(p.amount) * feeK * hold; });
+    capHeld = round(Math.max(0, Math.min(capLeft, capHeld))); capLeft = round(capLeft - capHeld);
+    // clients whose last payment was by check or cash: no card fee, no Capital hold
+    var plainPay = {}, lastPay = {}; o.pay.forEach(function (p) { var c = String(p.client_name || '').toLowerCase(); if (!c || p.adjustment_type === 'REFUND') return; if (!lastPay[c] || p.entry_date > lastPay[c]) { lastPay[c] = p.entry_date; plainPay[c] = !viaJobber(p.record_type); } });
+    var plainFor = function (c) { return !!plainPay[String(c || '').toLowerCase()]; };
+    var ins = {}, addIn = function (d, kind, cert, name, gross, what, plain) { var k = kind + (plain ? ':ck' : '') + ':' + d, g = ins[k] = ins[k] || { d: d, kind: kind, cert: cert, name: plain ? name + ' (check or cash)' : name, gross: 0, n: 0, what: [], plain: !!plain }; g.gross += gross; g.n++; if (what && g.what.length < 6) g.what.push(what); };
+    var payFrom = dPlus(today, -15);
+    o.pay.forEach(function (p) { if (!viaJobber(p.record_type) || ymd(new Date(p.entry_date)) < payFrom) return; var eta = bankDay(ymd(new Date(p.entry_date)), method(p.record_type) === 'Bank transfer' ? 4 : 2);
       addIn(eta, 'payout', 'sure', 'Jobber payout', (p.adjustment_type === 'REFUND' ? -1 : 1) * num(p.amount), p.client_name); });
     var openInv = o.inv.filter(function (i) { return num(i.balance) > 0.005; });
-    openInv.forEach(function (i) { if (i.status === 'past_due') return; var due = i.due_date ? ymd(new Date(i.due_date)) : today; addIn(bankDay(due > today ? due : today, 2), 'inv', 'expected', 'Open invoices', num(i.balance), i.client_name); });
-    if (P.booked !== false) o.visits.forEach(function (v) { var vd = ymd(new Date(v.start_at)); if (vd < today || v.invoice_id || !(num(v.price) > 0)) return; addIn(bankDay(vd, 2), 'booked', 'estimate', 'Booked visits', num(v.price), v.client_name); });
+    openInv.forEach(function (i) { if (i.status === 'past_due') return; var due = i.due_date ? ymd(new Date(i.due_date)) : today; addIn(bankDay(due > today ? due : today, plainFor(i.client_name) ? 3 : 2), 'inv', 'expected', 'Open invoices', num(i.balance), i.client_name, plainFor(i.client_name)); });
+    if (P.booked !== false) o.visits.forEach(function (v) { var vd = ymd(new Date(v.start_at)); if (vd < today || v.invoice_id || !(num(v.price) > 0)) return; var pl = plainFor(v.client_name); addIn(bankDay(vd, pl ? 3 : 2), 'booked', 'estimate', 'Booked visits', num(v.price), v.client_name, pl); });
     Object.keys(ins).map(function (k) { return ins[k]; }).sort(function (a, b) { return a.d < b.d ? -1 : a.d > b.d ? 1 : 0; }).forEach(function (g) {
-      var net = g.gross * feeK, h = Math.max(0, Math.min(capLeft, net * hold)); capLeft = round(capLeft - h); if (cap && !capOff && capLeft <= 0.005) capOff = g.d;
-      put(g.d, g.kind, g.kind + ':' + g.d, g.name, net - h, g.cert, function () { return g.kind === 'payout' && seenLine('Jobber payouts', dPlus(g.d, -1)); },
+      var net = g.plain ? g.gross : g.gross * feeK, h = g.plain ? 0 : Math.max(0, Math.min(capLeft, net * hold)); capLeft = round(capLeft - h); if (cap && !capOff && capLeft <= 0.005) capOff = g.d;
+      put(g.d, g.kind, g.kind + (g.plain ? ':ck' : '') + ':' + g.d, g.name, net - h, g.cert, function () { return g.kind === 'payout' && seenLine('Jobber payouts', dPlus(g.d, -1)); },
         { n: g.n, who: g.what, gross: round(g.gross), held: round(h) }); });
     // ---- cleaner pay: each Sunday-to-Saturday week, paid on the pay day after it (or a week later) ----
     var E = {}; o.entries.forEach(function (e) { E[e.id] = e; });
@@ -1086,10 +1098,15 @@
     var sH = 0, cH = 0, back56 = now.getTime() - 56 * DAY;   // clocked hours against scheduled hours on finished visits, for visits not yet worked
     o.visits.forEach(function (v) { if (v.all_day || !v.is_complete || time(v.start_at) < back56 || time(v.start_at) > now.getTime()) return; (v.assigned_names || []).forEach(function (p) { var c = clocked(v, p); if (c > 0) { cH += c; sH += sched(v); } }); });
     var factor = sH > 5 ? Math.min(1.5, Math.max(0.5, cH / sH)) : 1;
+    // visits nobody is on yet still need a cleaner: count them at the usual rate (hours-weighted over the last 8 weeks)
+    var rH = 0, rC = 0; o.visits.forEach(function (v) { var t = time(v.start_at); if (v.all_day || t < back56 || t > now.getTime()) return; (v.assigned_names || []).forEach(function (p) { var r = rateFor(p, v.client_name); if (r > 0) { var h = sched(v); rH += h; rC += h * r; } }); });
+    var usualRate = rH > 5 ? rC / rH : num(P.payRate);
     var weekCost = function (sun) { var a = Date.parse(sun + 'T05:00:00Z'), b = a + 7 * DAY, cost = 0, hrs = 0;
+      var open = 0;
       o.visits.forEach(function (v) { var t = time(v.start_at); if (v.all_day || t < a || t >= b) return;
+        if (!(v.assigned_names || []).length) { if (num(v.price) > 0 && usualRate > 0) { var oh = sched(v) * factor; cost += oh * usualRate; hrs += oh; open++; } return; }
         (v.assigned_names || []).forEach(function (p) { var r = rateFor(p, v.client_name); if (!r) return; var h = clocked(v, p); if (!(h > 0)) h = sched(v) * factor; cost += h * r; hrs += h; }); });
-      return { cost: cost, hrs: hrs }; };
+      return { cost: cost, hrs: hrs, open: open }; };
     var payIdx = Math.max(0, FWD.indexOf(P.payDay)), lag = num(P.payLag) ? 1 : 0, payDate = function (sun) { return dPlus(sun, 7 + payIdx + 7 * lag); };
     var thisSun = ymd(startOfPayWeek(now)), ratio = 1, ratioWeeks = 0;
     if (through && (P.payroll == null || P.payroll === '')) {   // what was really paid against hours x rates, over the last 6 pay days the bank lines cover
@@ -1103,7 +1120,7 @@
     for (var sun = dPlus(thisSun, -7 * (lag + 2)); payDate(sun) <= end; sun = dPlus(sun, 7)) {
       var pdt = payDate(sun), wc = P.payroll == null || P.payroll === '' ? weekCost(sun) : null, amt = wc ? round(wc.cost * ratio) : num(P.payroll);
       var before = items.length;
-      put(pdt, 'pay', 'pay:' + pdt, 'Cleaner pay', -amt, 'sure', function () { return seenLine('Cleaner pay', dPlus(pdt, -1), dPlus(pdt, 4)); }, { week: sun, hrs: wc ? Math.round(wc.hrs) : null });
+      put(pdt, 'pay', 'pay:' + pdt, 'Cleaner pay', -amt, 'sure', function () { return seenLine('Cleaner pay', dPlus(pdt, -1), dPlus(pdt, 4)); }, { week: sun, hrs: wc ? Math.round(wc.hrs) : null, open: wc ? wc.open : 0 });
       if (items.length > before) payItems.push(items[items.length - 1]);
     }
     // ---- regular bills (from the bank lines), debt payments, owner pay, tax savings ----
@@ -1132,7 +1149,7 @@
     items.sort(function (a, b) { return a.d < b.d ? -1 : a.d > b.d ? 1 : a.amount - b.amount; });
     var by = {}; items.forEach(function (x) { (by[x.d] = by[x.d] || []).push(x); });
     var sure = start || 0, exp = start || 0, days = [];
-    for (var i = 0; i < FC_DAYS; i++) { var di = dPlus(today, i); (by[di] || []).forEach(function (x) { exp += x.amount; if (x.cert === 'sure') sure += x.amount; }); sure -= daily; exp -= daily; days.push([round(sure), round(exp)]); }
+    for (var i = 0; i < nDays; i++) { var di = dPlus(today, i); (by[di] || []).forEach(function (x) { exp += x.amount; if (x.cert === 'sure') sure += x.amount; }); sure -= daily; exp -= daily; days.push([round(sure), round(exp)]); }
     var low = function (n, k) { var b = 0; for (var j = 1; j < n; j++) if (days[j][k] < days[b][k]) b = j; return { d: dPlus(today, b), amount: days[b][k] }; };
     var nextPay = payItems.filter(function (x) { return x.d >= today; })[0] || null, np = nextPay ? dBetween(today, nextPay.d) : null;
     var cushion = P.cushion == null || P.cushion === '' ? (nextPay ? Math.abs(nextPay.amount) : 0) : num(P.cushion), dip = null;
@@ -1146,12 +1163,12 @@
     var l30 = low(30, 1), planned = round(-items.filter(function (x) { return x.kind === 'owner' && x.d <= dPlus(today, 6); }).reduce(function (t, x) { return t + x.amount; }, 0)), room = round(l30.amount - cushion);
     var safe = start == null ? null : { week: Math.max(0, round(planned + room)), planned: planned, room: room, low: l30 };
     return { known: start != null, safe: safe, start: start, startAt: startAt || '', linked: linked, from: from, today: today, days: days, daily: daily, cushion: round(cushion), dip: dip,
-      low30: low(30, 1), low30Sure: low(30, 0), lowAll: low(FC_DAYS, 1), nextPay: nextPay ? { d: nextPay.d, amount: -nextPay.amount, week: nextPay.week, hrs: nextPay.hrs, afterSure: days[np][0], afterExp: days[np][1] } : null,
-      items: items.map(function (x) { return { d: x.d, was: x.was, kind: x.kind, key: x.key, id: x.id || '', name: x.name, amount: x.amount, cert: x.cert, n: x.n || 0, who: x.who || [], held: x.held || 0, week: x.week || '', hrs: x.hrs == null ? null : x.hrs }; }),
+      low30: low(30, 1), low30Sure: low(30, 0), lowAll: low(nDays, 1), end: end, nextPay: nextPay ? { d: nextPay.d, amount: -nextPay.amount, week: nextPay.week, hrs: nextPay.hrs, afterSure: days[np][0], afterExp: days[np][1] } : null,
+      items: items.map(function (x) { return { d: x.d, was: x.was, kind: x.kind, key: x.key, id: x.id || '', name: x.name, amount: x.amount, cert: x.cert, n: x.n || 0, who: x.who || [], held: x.held || 0, week: x.week || '', hrs: x.hrs == null ? null : x.hrs, open: x.open || 0 }; }),
       help: { chase: chase, pastDue: pastDue, drafts: round(o.waiting.drafts), unbilled: round(o.waiting.unbilled), owner: round(-inWin('owner').reduce(function (t, x) { return t + x.amount; }, 0)),
         bills: inWin('bill').concat(inWin('debt')).sort(function (a, b) { return a.amount - b.amount; }).slice(0, 3).map(function (x) { return { d: x.d, name: x.name, amount: -x.amount }; }) },
-      pay: { factor: Math.round(factor * 100) / 100, ratio: Math.round(ratio * 100) / 100, ratioWeeks: ratioWeeks, fixed: !(P.payroll == null || P.payroll === '') },
-      owner: { week: round(ownerWeek), avg: ownerAvg, days: oDays.map(function (x) { return FWD[x]; }) }, capital: cap ? { lender: cap.lender, balance: num(cap.balance), hold: num(P.holdPct), off: capOff } : null,
+      pay: { usualRate: Math.round(usualRate * 100) / 100, factor: Math.round(factor * 100) / 100, ratio: Math.round(ratio * 100) / 100, ratioWeeks: ratioWeeks, fixed: !(P.payroll == null || P.payroll === '') },
+      owner: { week: round(ownerWeek), avg: ownerAvg, days: oDays.map(function (x) { return FWD[x]; }) }, capital: cap ? { lender: cap.lender, balance: num(cap.balance), since: capSince, held: capHeld, left: round(num(cap.balance) - capHeld), hold: num(P.holdPct), off: capOff } : null,
       bankThrough: through, stale: through ? dBetween(through, today) : null, people: names.people, clients: names.clients };
   }
   function planData(tx, set, debts, link, inv, ahead, past, entries, clients, pay, waiting, now) {
@@ -1223,7 +1240,7 @@
       pages(function () { return sb.from('jobber_visits').select('id,start_at,end_at,all_day,price,assigned_names,client_name,job_number,job_title,is_complete,time_entry_ids,invoice_id').gte('start_at', iso(vBack)).lt('start_at', iso(addDays(today0, FC_DAYS))).order('start_at'); }),
       pages(function () { return sb.from('jobber_time_entries').select('id,seconds,start_at,end_at,user_name').gte('start_at', iso(addDays(vBack, -1))).order('start_at'); }),
       ask(sb.rpc('hub_clients'), 'Clients'),
-      ask(sb.from('jobber_payments').select('record_type,adjustment_type,amount,entry_date,client_name').in('adjustment_type', ['PAYMENT', 'DEPOSIT', 'REFUND']).gte('entry_date', iso(addDays(today0, -15))).limit(1000), 'Payments'),
+      ask(sb.from('jobber_payments').select('record_type,adjustment_type,amount,entry_date,client_name').in('adjustment_type', ['PAYMENT', 'DEPOSIT', 'REFUND']).gte('entry_date', iso(addDays(today0, -120))).limit(2000), 'Payments'),
       ask(sb.from('jobber_invoices').select('total').eq('status', 'draft').limit(1000), 'Draft invoices'),
       ask(sb.from('jobber_jobs').select('done_uninvoiced_total').gt('done_uninvoiced_total', 0.005).not('status', 'eq', 'archived').limit(1000), 'Jobs to invoice')])
       .then(function (r) {
@@ -1483,5 +1500,6 @@
     signOut: signOut,
     email: function () { return email; },
   };
-  window.HUBNEW = { version: CFG.version, _clashes: clashes, _limits: function (tx, P, afford) { return limitsData(tx, spendData(tx, new Date()), Object.assign({}, PLAN_DEFAULT, P || {}), new Date(), afford); } };
+  window.HUBNEW = { version: CFG.version, _clashes: clashes, _limits: function (tx, P, afford) { return limitsData(tx, spendData(tx, new Date()), Object.assign({}, PLAN_DEFAULT, P || {}), new Date(), afford); },
+    _forecast: function (o) { return forecastData(Object.assign({ P: Object.assign({}, PLAN_DEFAULT, o.P || {}), S: { recurring: [], through: '' }, tx: [], now: new Date(), link: null, entries: [], pay: [], inv: [], debts: [], visits: [], waiting: { drafts: 0, unbilled: 0 } }, o, { P: Object.assign({}, PLAN_DEFAULT, o.P || {}) })); } };
 })();
