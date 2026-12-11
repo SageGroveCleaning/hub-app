@@ -302,7 +302,9 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
     const F = window.HUBNEW._forecast({ visits: V, billed: billed, pay: [{ record_type: 'JobberPaymentsCreditCardPaymentRecord', adjustment_type: 'PAYMENT', amount: 100, entry_date: at(-3), client_name: 'Card Client' }] });
     const tr = F.items.filter(x => x.kind === 'trend'), near = tr.filter(x => x.d <= F.today.slice(0, 10) && false);
     const off = window.HUBNEW._forecast({ visits: V, billed: billed, P: { booked: false } });
-    return { week: F.trend.week, n: tr.length, firstLead: tr.length ? Math.round((Date.parse(tr[0].d) - Date.parse(F.today)) / D) : -1, full: tr.filter(x => Math.abs(x.amount - 500 * 0.97) < 1).length, off: off.items.filter(x => x.kind === 'trend').length }; });
+    const M = F.months, m1 = M[0];
+    return { mons: M.length, sums: M.every(m => Math.abs(m.left - (m.in - m.pay - m.bills - m.spend - m.owner - m.tax)) < 0.02), p8: m1 ? m1.price8 > 0 : false, week: F.trend.week, n: tr.length, firstLead: tr.length ? Math.round((Date.parse(tr[0].d) - Date.parse(F.today)) / D) : -1, full: tr.filter(x => Math.abs(x.amount - 500 * 0.97) < 1).length, off: off.items.filter(x => x.kind === 'trend').length }; });
+  ok(ft.mons >= 1 && ft.sums && ft.p8, 'monthly budget: the next full months from the forecast, left over adds up, and an 8% price increase is priced in as a what-if');
   ok(ft.week === 1000 && ft.n > 5 && ft.firstLead >= 7 && ft.full > 3 && ft.off === 0, 'forecast: weeks are expected to bill the 13-week average; what booked visits don\'t cover counts as usual work not booked yet, from 2 weeks out');
   ok(fe.open > 0 && fe.rate === 20, 'forecast: visits nobody is on yet still count toward cleaner pay at the usual rate');
   ok(fe.cap && fe.cap.held > 100 && fe.cap.held < 120 && fe.cap.left === Math.round((5000 - fe.cap.held) * 100) / 100, 'forecast: the Jobber Capital balance goes down by what Jobber has held since it was typed in');
@@ -332,7 +334,7 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
   bl = await runP('pickBankAccounts', [['acc1']]); ok(bl.picked.join() === 'acc1' && bl.balance === 4200.5 && bl.added === 2, 'picking an account starts the feed');
   pl = await runP('getPlan', []); ok(pl.linked && pl.start === 4200.5 && pl.forecast.linked && pl.forecast.start === 4200.5, 'with the bank linked, the forecast starts from the bank\'s balance');
   await s.page.click('#nav [data-tab="money"]'); await s.page.click('#tab-money .seg [data-v="plan"]'); await s.page.waitForTimeout(900);
-  const pv = await text(s.page, '#tab-money'); ok(/monthly review/i.test(pv) && /checking forecast/i.test(pv) && /debts/i.test(pv) && /jobs that run over/i.test(pv) && /regular clients who stopped/i.test(pv) && /weekly note/i.test(pv), 'Plan page shows every section');
+  const pv = await text(s.page, '#tab-money'); ok(/monthly review/i.test(pv) && /checking forecast/i.test(pv) && /debts/i.test(pv) && /jobs that run over/i.test(pv) && /regular clients who stopped/i.test(pv) && /weekly note/i.test(pv) && /monthly budget/i.test(pv) && /left over/i.test(pv) && (await s.page.$$('table.bud thead th')).length >= 2, 'Plan page shows every section, the monthly budget first');
   await s.page.waitForSelector('#fcChart svg', { timeout: 8000 }).catch(() => {});
   await noSideScroll(s.page, 'plan'); await s.page.screenshot({ path: path.join(shots, 'plan.png'), fullPage: true });
   ok(!(await s.page.isVisible('#fcList')) && /Details/.test(await text(s.page, '#fcMore > summary')), 'the list under the forecast starts folded up');

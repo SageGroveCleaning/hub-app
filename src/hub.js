@@ -1180,7 +1180,17 @@
     // safe to take this week: the owner pay already planned for the next 7 days, plus the room above the cushion at the lowest point in the next 30
     var l30 = low(30, 1), planned = round(-items.filter(function (x) { return x.kind === 'owner' && x.d <= dPlus(today, 6); }).reduce(function (t, x) { return t + x.amount; }, 0)), room = round(l30.amount - cushion);
     var safe = start == null ? null : { week: Math.max(0, round(planned + room)), planned: planned, room: room, low: l30 };
-    return { known: start != null, safe: safe, start: start, startAt: startAt || '', linked: linked, from: from, today: today, days: days, daily: daily, cushion: round(cushion), dip: dip,
+    // the monthly budget: the next 4 full months, from the same forecast
+    var months = [], m0 = monthAdd(today.slice(0, 7), 1);
+    for (var mk = 0; mk < 4; mk++) { var mm = monthAdd(m0, mk), ma = mm + '-01', mb = dPlus(monthAdd(mm, 1) + '-01', -1); if (mb > end) break;
+      var M = { m: mm, in: 0, pay: 0, bills: 0, owner: 0, tax: 0, spend: round(daily * (dBetween(ma, mb) + 1)), held: 0, gross: 0 };
+      items.forEach(function (x) { if (x.d < ma || x.d > mb) return; var k = x.kind;
+        if (x.amount > 0) { M.in += x.amount; M.held += x.held || 0; if (k === 'booked' || k === 'trend') M.gross += x.gross || 0; }
+        else if (k === 'pay') M.pay -= x.amount; else if (k === 'owner') M.owner -= x.amount; else if (k === 'tax') M.tax -= x.amount; else M.bills -= x.amount; });
+      ['in', 'pay', 'bills', 'owner', 'tax', 'held', 'gross'].forEach(function (k) { M[k] = round(M[k]); });
+      M.left = round(M.in - M.pay - M.bills - M.spend - M.owner - M.tax); M.price8 = round(M.gross * 0.08 * feeK); M.end = days[dBetween(today, mb)][1];
+      months.push(M); }
+    return { known: start != null, safe: safe, months: months, start: start, startAt: startAt || '', linked: linked, from: from, today: today, days: days, daily: daily, cushion: round(cushion), dip: dip,
       low30: low(30, 1), low30Sure: low(30, 0), lowAll: low(nDays, 1), end: end, trend: { week: trend.week, weeks: trend.weeks, payShare: Math.round(payShare * 100) }, nextPay: nextPay ? { d: nextPay.d, amount: -nextPay.amount, week: nextPay.week, hrs: nextPay.hrs, afterSure: days[np][0], afterExp: days[np][1] } : null,
       items: items.map(function (x) { return { d: x.d, was: x.was, kind: x.kind, key: x.key, id: x.id || '', name: x.name, amount: x.amount, cert: x.cert, n: x.n || 0, who: x.who || [], held: x.held || 0, week: x.week || '', hrs: x.hrs == null ? null : x.hrs, open: x.open || 0 }; }),
       help: { chase: chase, pastDue: pastDue, drafts: round(o.waiting.drafts), unbilled: round(o.waiting.unbilled), owner: round(-inWin('owner').reduce(function (t, x) { return t + x.amount; }, 0)),

@@ -370,6 +370,7 @@ input[type=date].tp-input::-webkit-calendar-picker-indicator{filter:var(--pickfi
 .tp-table td.n,.tp-table th.n{text-align:right;font-variant-numeric:tabular-nums}
 
 /* ---- accordion (to-do items, trends) ---- */
+.budwrap{overflow-x:auto;margin:6px -4px 4px}.bud{width:100%;border-collapse:collapse;font-size:13.5px}.bud th,.bud td{padding:7px 5px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--tp-line)}.bud th:first-child{text-align:left;font-weight:500;color:var(--tp-ink2);white-space:normal}.bud thead th{font-weight:650;color:var(--tp-ink)}.bud tr.tot th,.bud tr.tot td{font-weight:700;border-bottom:0;font-size:14.5px;color:var(--tp-ink)}.bud tr.tot td.badtxt{color:var(--bad)}.bud tr.tot td.oktxt{color:var(--ok)}
 details.fcmore{border-top:1px solid var(--tp-line);margin-top:12px}details.fcmore>summary{list-style:none;display:flex;align-items:center;gap:10px;padding:12px 2px;cursor:pointer;min-height:48px}details.fcmore>summary::-webkit-details-marker{display:none}details.fcmore>summary .tp-t{flex:1;min-width:0}details.fcmore>summary .tp-t>b{display:block;font-weight:650;font-size:15px}details.fcmore>summary .tp-t>span{display:block;font-size:12.5px;color:var(--tp-ink2);margin-top:2px}details.fcmore>summary::after{content:"";width:8px;height:8px;border-right:2px solid var(--tp-ink2);border-bottom:2px solid var(--tp-ink2);transform:rotate(45deg);margin:0 6px 4px 2px;transition:transform .2s;flex:none}details.fcmore[open]>summary::after{transform:rotate(-135deg);margin-bottom:-4px}
 details.fold{border-top:1px solid var(--tp-line)}
 details.fold:first-child{border-top:0}
@@ -611,11 +612,11 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
 <div id="gate" hidden></div>
 
 <script src="vendor/supabase.js"></script>
-<script src="hub.js?v=2026.12.10.2"></script>
+<script src="hub.js?v=2026.12.10.3"></script>
 <script>
 (function () {
   'use strict';
-  var PAGE_VERSION = '2026.12.10.2';
+  var PAGE_VERSION = '2026.12.10.3';
   var D = null;
 
   /* ---------- small helpers ---------- */
@@ -1359,6 +1360,24 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       call('addForecastItem', [f]).then(function (j) { PLAN = JSON.parse(j); PLAN_AT = Date.now(); TG.closeSheet(); renderMoney(); TG.toast('Added'); }).catch(function (x) { fcAdd((x && x.message) || 'That didn\'t save.', f); }); });
   }
   /* ---------- limits: what's safe to take, and what each kind of spending may use this month ---------- */
+  /* The monthly budget: the next 4 months of the forecast as a plan, plus what a price increase and the end of the Capital hold would add. */
+  function budgetView(P) {
+    var F = P.forecast, M = F.months || [], N = P.numbers; if (!M.length) return '';
+    var k = function (n) { var a = Math.abs(n), t = a >= 1000 ? '$' + (Math.round(a / 100) / 10).toFixed(1).replace(/\.0$/, '') + 'k' : '$' + Math.round(a); return (n < 0 ? '−' : '') + t; };
+    var row = function (label, key, sign, cls) { return '<tr' + (cls ? ' class="' + cls + '"' : '') + '><th>' + label + '</th>' + M.map(function (m) { var v = m[key] * sign; return '<td class="num' + (key === 'left' ? (v < 0 ? ' badtxt' : ' oktxt') : '') + '">' + (key === 'left' && v > 0 ? '+' : '') + k(v) + '</td>'; }).join('') + '</tr>'; };
+    var avg = function (key) { return M.reduce(function (t, m) { return t + m[key]; }, 0) / M.length; }, left = avg('left'), p8 = avg('price8'), held = avg('held');
+    var html = sect('Monthly budget', '<button type="button" data-fcset>Owner pay and tax</button>');
+    var t = '<div class="budwrap"><table class="bud"><thead><tr><th></th>' + M.map(function (m) { return '<th>' + esc(monthName(m.m)) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      row('Coming in', 'in', 1) + row('Cleaner pay', 'pay', -1) + row('Bills', 'bills', -1) + row('Everyday spending', 'spend', -1) + row('Owner pay', 'owner', -1) + (M.some(function (m) { return m.tax > 0; }) ? row('Tax savings', 'tax', -1) : '') + row('Left over', 'left', 1, 'tot') + '</tbody></table></div>';
+    var say = '<p class="lim-why">' + (left >= 0 ? 'On this plan the business adds about <b>' + money(left) + '</b> a month to checking.' : 'On this plan checking goes down about <b>' + money(-left) + '</b> a month.') +
+      ' Owner pay is ' + money(F.owner.week) + ' a week' + (N.ownerWeek == null || N.ownerWeek === '' ? ' (the recent average; set your own under Owner pay and tax)' : '') + (N.taxWeek ? ', tax savings ' + money(N.taxWeek) + ' a week' : '') + '.</p>';
+    var ways = [];
+    if (p8 > 50) ways.push('<b>Raise recurring prices 8%:</b> about +' + money(p8) + ' a month, with the same cleaner pay.');
+    if (F.capital && held > 50) ways.push('<b>Jobber Capital ends:</b> about +' + money(held) + ' a month stays in checking once it\'s paid off' + (F.capital.off ? ' (about ' + esc(fmtDate(F.capital.off)) + ' on the balance under Debts)' : '') + '.');
+    if (P.forecast.help.pastDue + P.forecast.help.drafts + P.forecast.help.unbilled > 100) ways.push('<b>Collect what\'s waiting:</b> ' + money(P.forecast.help.pastDue + P.forecast.help.drafts + P.forecast.help.unbilled) + ' once, from past-due invoices, drafts and finished jobs not invoiced.');
+    var wayHtml = ways.length ? '<div class="fchelp"><h4>What would push it up</h4>' + ways.map(function (w) { return '<p>' + w + '</p>'; }).join('') + '</div>' : '';
+    return html + '<div class="glass pad">' + say + t + wayHtml + '<p class="lim-how">From the checking forecast: booked visits plus usual new work coming in, cleaner pay, regular bills and debt payments, everyday spending at the recent daily average, and the owner pay and tax savings in the forecast settings. The limits below keep each kind of spending inside it.</p></div>';
+  }
   function limitsView(P) {
     var F = P.forecast, S = F.safe, L = P.limits, html = '', m0 = function (n) { return (n < 0 ? '-' : '') + money(Math.abs(n)); };
     var word = { over: ['Over', 'bad'], near: ['Close', 'warn'], fast: ['Spending fast', 'warn'], ok: ['On track', 'ok'] };
@@ -1396,7 +1415,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
   }
   function planView() {
     if (!PLAN) { if (!planErr) loadPlanPage(); return '<div class="glass">' + (planErr ? empty(planErr, '<div><button type="button" class="tp-btn" data-planretry>Try again</button></div>') : TP.loading('Working out the plan…')) + '</div>'; }
-    var P = PLAN, R = P.review, html = limitsView(P), numBtn = '<button type="button" data-plannumbers>Change the numbers</button>';
+    var P = PLAN, R = P.review, html = budgetView(P) + limitsView(P), numBtn = '<button type="button" data-plannumbers>Change the numbers</button>';
     if (P.stale > 40) html += '<div class="tp-banner warn" style="cursor:default"><span class="tp-bi">' + TP.svg('warn') + '</span>Bank data stops at <b>' + esc(fmtDate(P.through)) + '</b>. The review, the pay number and the bills below are only as fresh as that. Link the bank or load the latest file on the Spending tab.</div>';
     if (R) {
       html += sect('Monthly review', '', esc(monthName(R.month, true))) + '<div class="tp-stats">' + stat('Earned', money(R.earned), R.prev ? esc(monthName(R.prev.month)) + ' ' + money(R.prev.earned) : '') + stat('Business costs', money(R.costs), R.prev ? esc(monthName(R.prev.month)) + ' ' + money(R.prev.costs) : '') +
