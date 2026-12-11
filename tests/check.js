@@ -335,6 +335,10 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
   pl = await runP('getPlan', []); ok(pl.linked && pl.start === 4200.5 && pl.forecast.linked && pl.forecast.start === 4200.5, 'with the bank linked, the forecast starts from the bank\'s balance');
   await s.page.click('#nav [data-tab="money"]'); await s.page.click('#tab-money .seg [data-v="plan"]'); await s.page.waitForTimeout(900);
   const pv = await text(s.page, '#tab-money'); ok(/monthly review/i.test(pv) && /checking forecast/i.test(pv) && /debts/i.test(pv) && /jobs that run over/i.test(pv) && /regular clients who stopped/i.test(pv) && /weekly note/i.test(pv) && /monthly budget/i.test(pv) && /left over/i.test(pv) && (await s.page.$$('table.bud thead th')).length >= 2, 'Plan page shows every section, the monthly budget first');
+  ok(await s.page.isVisible('table.bud') && (await s.page.$$('details.pf')).length >= 6 && !(await s.page.isVisible('#noteText')) && !(await s.page.isVisible('[data-debtadd]')), 'Plan: the monthly budget shows; everything else is folded until tapped');
+  await s.page.screenshot({ path: path.join(shots, 'plan-folded.png'), fullPage: true });
+  await s.page.click('details.pf[data-pf="debts"] > summary'); await s.page.waitForTimeout(150); ok(await s.page.isVisible('[data-debtadd]'), 'tapping a folded section opens it');
+  await s.page.evaluate(() => document.querySelectorAll('details.pf').forEach(d => { d.open = true; })); await s.page.waitForTimeout(100);
   await s.page.waitForSelector('#fcChart svg', { timeout: 8000 }).catch(() => {});
   await noSideScroll(s.page, 'plan'); await s.page.screenshot({ path: path.join(shots, 'plan.png'), fullPage: true });
   ok(!(await s.page.isVisible('#fcList')) && /Details/.test(await text(s.page, '#fcMore > summary')), 'the list under the forecast starts folded up');
@@ -350,6 +354,7 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
   await s.page.click('#tab-money .seg [data-v="spending"]'); await s.page.waitForTimeout(700); await s.page.click('[data-banklink]'); await s.page.waitForTimeout(400); ok(/Linked\./.test(await text(s.page, '#sheet')) && await s.page.isVisible('#blSync'), 'Bank link sheet shows the link and a Check now button'); await s.page.screenshot({ path: path.join(shots, 'bank-link.png') });
   ok(!s.errs.length, 'no page errors on Plan and Bank link: ' + s.errs.join(' | ')); await s.ctx.close();
   s = await open({ role: 'owner' }); await s.page.click('#nav [data-tab="money"]'); await s.page.click('#tab-money .seg [data-v="plan"]'); await s.page.waitForSelector('#tab-money .limrow', { timeout: 8000 }).catch(() => {});
+  await s.page.evaluate(() => document.querySelectorAll('details.pf').forEach(d => { d.open = true; })); await s.page.waitForTimeout(100);
   const lv = await text(s.page, '#tab-money'); ok(/safe to take this week/i.test(lv) && /monthly limits/i.test(lv) && (await s.page.$$('#tab-money .limrow')).length >= 3, 'Plan opens with safe to take and the monthly limits');
   await s.page.click('[data-limset]'); await s.page.waitForTimeout(300); ok((await s.page.$$('#sheet [data-lim]')).length >= 3, 'the limits sheet lists owner pay and each kind of spending'); await s.page.screenshot({ path: path.join(shots, 'limits-sheet.png') });
   await s.page.keyboard.press('Escape'); await s.page.screenshot({ path: path.join(shots, 'limits.png'), fullPage: false });
