@@ -1083,6 +1083,21 @@
     var openInv = o.inv.filter(function (i) { return num(i.balance) > 0.005; });
     openInv.forEach(function (i) { if (i.status === 'past_due') return; var due = i.due_date ? ymd(new Date(i.due_date)) : today; addIn(bankDay(due > today ? due : today, plainFor(i.client_name) ? 3 : 2), 'inv', 'expected', 'Open invoices', num(i.balance), i.client_name, plainFor(i.client_name)); });
     if (P.booked !== false) o.visits.forEach(function (v) { var vd = ymd(new Date(v.start_at)); if (vd < today || v.invoice_id || !(num(v.price) > 0)) return; var pl = plainFor(v.client_name); addIn(bankDay(vd, pl ? 3 : 2), 'booked', 'estimate', 'Booked visits', num(v.price), v.client_name, pl); });
+    // usual work not booked yet: Jobber holds the regular visits, but one-time cleans and new clients are added a week or two ahead.
+    // Each week is expected to bill what the last 13 weeks billed on average; whatever its booked visits don't cover counts as usual work not booked yet.
+    var trend = { week: 0, weeks: 0, cardShare: 1 }, trendGap = {};
+    if (P.booked !== false && (o.billed || []).length) {
+      var bFrom = dPlus(today, -91), billedSum = o.billed.reduce(function (t, x) { var d = x.issued_date ? ymd(new Date(x.issued_date)) : ''; return d >= bFrom && d < today ? t + num(x.total) : t; }, 0);
+      var cp = 0, ap = 0; o.pay.forEach(function (p) { if (p.adjustment_type === 'REFUND') return; ap += num(p.amount); if (viaJobber(p.record_type)) cp += num(p.amount); });
+      trend = { week: round(billedSum / 13), weeks: 13, cardShare: ap > 0 ? cp / ap : 1 };
+      var bookedWk = {}; o.visits.forEach(function (v) { var vd = ymd(new Date(v.start_at)); if (vd < today || !(num(v.price) > 0)) return; var ws = dPlus(vd, -dDow(vd)); bookedWk[ws] = (bookedWk[ws] || 0) + num(v.price); });
+      for (var tw = dPlus(today, -dDow(today)); dPlus(tw, 6) <= end; tw = dPlus(tw, 7)) {
+        var lead = dBetween(today, dPlus(tw, 6)), ramp = lead < 7 ? 0 : lead < 21 ? 0.5 : 1, gap = Math.max(0, trend.week - (bookedWk[tw] || 0)) * ramp;
+        if (gap < 1) continue; trendGap[tw] = gap;
+        addIn(bankDay(dPlus(tw, 6), 2), 'trend', 'estimate', 'Usual work not booked yet', gap * trend.cardShare, '');
+        if (trend.cardShare < 1) addIn(bankDay(dPlus(tw, 6), 3), 'trend', 'estimate', 'Usual work not booked yet', gap * (1 - trend.cardShare), '', true);
+      }
+    }
     Object.keys(ins).map(function (k) { return ins[k]; }).sort(function (a, b) { return a.d < b.d ? -1 : a.d > b.d ? 1 : 0; }).forEach(function (g) {
       var net = g.plain ? g.gross : g.gross * feeK, h = g.plain ? 0 : Math.max(0, Math.min(capLeft, net * hold)); capLeft = round(capLeft - h); if (cap && !capOff && capLeft <= 0.005) capOff = g.d;
       put(g.d, g.kind, g.kind + (g.plain ? ':ck' : '') + ':' + g.d, g.name, net - h, g.cert, function () { return g.kind === 'payout' && seenLine('Jobber payouts', dPlus(g.d, -1)); },
@@ -1116,9 +1131,12 @@
         var paid = tx.reduce(function (t, x) { return x.direction === 'out' && x.grp === 'Cleaner pay' && x.date >= lo && x.date <= hi ? t + num(x.amount) : t; }, 0);
         if (est > 200 && paid > 0) { ratio = Math.min(1.6, Math.max(0.7, paid / est)); ratioWeeks = wks.length; } }
     }
+    // the usual work not booked yet needs cleaners too: same share of the price as the booked visits over the next 8 weeks
+    var bk = 0, bc = 0; for (var bw = dPlus(today, -dDow(today)), q = 0; q < 8; q++, bw = dPlus(bw, 7)) { var wcq = weekCost(bw), bp = o.visits.reduce(function (t, v) { var vd = ymd(new Date(v.start_at)); return vd >= bw && vd <= dPlus(bw, 6) && !v.all_day ? t + num(v.price) : t; }, 0); bk += bp; bc += wcq.cost * ratio; }
+    var payShare = bk > 200 ? Math.min(0.7, Math.max(0.3, bc / bk)) : 0.45;
     var payItems = [];
     for (var sun = dPlus(thisSun, -7 * (lag + 2)); payDate(sun) <= end; sun = dPlus(sun, 7)) {
-      var pdt = payDate(sun), wc = P.payroll == null || P.payroll === '' ? weekCost(sun) : null, amt = wc ? round(wc.cost * ratio) : num(P.payroll);
+      var pdt = payDate(sun), wc = P.payroll == null || P.payroll === '' ? weekCost(sun) : null, amt = wc ? round(wc.cost * ratio + (trendGap[sun] || 0) * payShare) : num(P.payroll);
       var before = items.length;
       put(pdt, 'pay', 'pay:' + pdt, 'Cleaner pay', -amt, 'sure', function () { return seenLine('Cleaner pay', dPlus(pdt, -1), dPlus(pdt, 4)); }, { week: sun, hrs: wc ? Math.round(wc.hrs) : null, open: wc ? wc.open : 0 });
       if (items.length > before) payItems.push(items[items.length - 1]);
@@ -1163,7 +1181,7 @@
     var l30 = low(30, 1), planned = round(-items.filter(function (x) { return x.kind === 'owner' && x.d <= dPlus(today, 6); }).reduce(function (t, x) { return t + x.amount; }, 0)), room = round(l30.amount - cushion);
     var safe = start == null ? null : { week: Math.max(0, round(planned + room)), planned: planned, room: room, low: l30 };
     return { known: start != null, safe: safe, start: start, startAt: startAt || '', linked: linked, from: from, today: today, days: days, daily: daily, cushion: round(cushion), dip: dip,
-      low30: low(30, 1), low30Sure: low(30, 0), lowAll: low(nDays, 1), end: end, nextPay: nextPay ? { d: nextPay.d, amount: -nextPay.amount, week: nextPay.week, hrs: nextPay.hrs, afterSure: days[np][0], afterExp: days[np][1] } : null,
+      low30: low(30, 1), low30Sure: low(30, 0), lowAll: low(nDays, 1), end: end, trend: { week: trend.week, weeks: trend.weeks, payShare: Math.round(payShare * 100) }, nextPay: nextPay ? { d: nextPay.d, amount: -nextPay.amount, week: nextPay.week, hrs: nextPay.hrs, afterSure: days[np][0], afterExp: days[np][1] } : null,
       items: items.map(function (x) { return { d: x.d, was: x.was, kind: x.kind, key: x.key, id: x.id || '', name: x.name, amount: x.amount, cert: x.cert, n: x.n || 0, who: x.who || [], held: x.held || 0, week: x.week || '', hrs: x.hrs == null ? null : x.hrs, open: x.open || 0 }; }),
       help: { chase: chase, pastDue: pastDue, drafts: round(o.waiting.drafts), unbilled: round(o.waiting.unbilled), owner: round(-inWin('owner').reduce(function (t, x) { return t + x.amount; }, 0)),
         bills: inWin('bill').concat(inWin('debt')).sort(function (a, b) { return a.amount - b.amount; }).slice(0, 3).map(function (x) { return { d: x.d, name: x.name, amount: -x.amount }; }) },
@@ -1171,7 +1189,7 @@
       owner: { week: round(ownerWeek), avg: ownerAvg, days: oDays.map(function (x) { return FWD[x]; }) }, capital: cap ? { lender: cap.lender, balance: num(cap.balance), since: capSince, held: capHeld, left: round(num(cap.balance) - capHeld), hold: num(P.holdPct), off: capOff } : null,
       bankThrough: through, stale: through ? dBetween(through, today) : null, people: names.people, clients: names.clients };
   }
-  function planData(tx, set, debts, link, inv, ahead, past, entries, clients, pay, waiting, now) {
+  function planData(tx, set, debts, link, inv, ahead, past, entries, clients, pay, waiting, now, billed) {
     var S = spendData(tx, now), P = Object.assign({}, PLAN_DEFAULT, set || {}), mon = startOfWeek(now), today = ymd(now);
     var full = S.months.filter(function (m) { return !m.partial; }), L = full[full.length - 1] || null, Lp = full[full.length - 2] || null;
     var yr = S.ytd ? S.ytd.year : today.slice(0, 4), own = function (dir, g) { return round(tx.reduce(function (t, x) { return x.direction === dir && x.grp === g && x.date.slice(0, 4) === yr ? t + num(x.amount) : t; }, 0)); };
@@ -1180,7 +1198,7 @@
     for (var w = 1; w <= 8; w++) { var a = ymd(addDays(endMon, -7 * w)), b = ymd(addDays(endMon, -7 * (w - 1))); weeks.push(tx.reduce(function (t, x) { return x.direction === 'out' && x.grp === 'Cleaner pay' && x.date >= a && x.date < b ? t + num(x.amount) : t; }, 0)); }
     var payrollAvg = round(weeks.reduce(function (t, x) { return t + x; }, 0) / 8), payroll = P.payroll == null || P.payroll === '' ? payrollAvg : num(P.payroll);
     var debtList = debts.map(function (d) { return { id: d.id, lender: d.lender, kind: d.kind, original: d.original == null ? null : num(d.original), balance: num(d.balance), payment: d.payment == null ? null : num(d.payment), every: d.payment_every, dueDay: d.due_day, notes: d.notes, updated: d.updated_at }; });
-    var FC = forecastData({ P: P, S: S, tx: tx, link: link, now: now, visits: ahead, entries: entries, pay: pay, inv: inv, debts: debts, waiting: waiting });
+    var FC = forecastData({ P: P, S: S, tx: tx, link: link, now: now, visits: ahead, entries: entries, pay: pay, inv: inv, debts: debts, waiting: waiting, billed: billed || [] });
     var pastDue = FC.help.pastDue, onWay = round(FC.items.filter(function (x) { return x.kind === 'payout'; }).reduce(function (t, x) { return t + x.amount; }, 0));
     // jobs that run over: hours on the clock times the pay rate, against 45% of the visit's price
     var secs = {}; entries.forEach(function (e) { secs[e.id] = num(e.seconds); });
@@ -1200,7 +1218,7 @@
     var note = ['Week of ' + shortDay(ymd(mon)), '', 'Came in last week: ' + usd(cashWeek) + ' from clients.', 'On the way to the bank from Jobber (after fees): ' + usd(onWay) + '.' + (pastDue ? ' Past due and not counted: ' + usd(pastDue) + '.' : ''),
       '', 'Next 7 days: about ' + usd(inWeek('in')) + ' in, ' + usd(inWeek('out')) + ' out.', NP ? '- Cleaner pay ' + shortDay(NP.d) + ': about ' + usd(NP.amount) + (FC.pay.fixed ? '' : ' (from the hours booked and clocked)') + '.' : '- No cleaner pay due.',
       '', !FC.known ? 'The checking balance isn\'t in the hub yet, so I can\'t say where it lands.' : 'Starting from ' + usd(FC.start) + ', the lowest checking gets in the next 30 days is ' + usd(FC.low30.amount) + ' on ' + shortDay(FC.low30.d) + '.',
-      FC.known && NP ? 'After cleaner pay on ' + shortDay(NP.d) + ': about ' + usd(NP.afterSure) + ' counting only money already on its way.' : null,
+      FC.known && NP ? 'After cleaner pay on ' + shortDay(NP.d) + ': about ' + usd(NP.afterExp) + ' in checking.' : null,
       FC.known && FC.dip ? 'Heads up: checking ' + (FC.dip.below0 ? 'goes below zero' : 'drops below the ' + usd(FC.cushion) + ' cushion') + ' on ' + shortDay(FC.dip.d) + ' (' + usd(FC.dip.amount) + ').' : null,
       L ? '' : null, L ? mName(L.m) + ': earned ' + usd(L.earned) + ', costs ' + usd(L.costs) + ', left over ' + usd(L.left) + '. Cleaner pay was ' + (L.cleanerPct == null ? 'n/a' : L.cleanerPct + '%') + ' of what came in (target: under 45%).' : null,
       debtTotal ? 'Debts: ' + usd(debtTotal) + ' in all.' : null, planLine ? 'Plan items done: ' + planLine + '.' : null].filter(function (x) { return x != null; }).join('\n');
@@ -1242,11 +1260,12 @@
       ask(sb.rpc('hub_clients'), 'Clients'),
       ask(sb.from('jobber_payments').select('record_type,adjustment_type,amount,entry_date,client_name').in('adjustment_type', ['PAYMENT', 'DEPOSIT', 'REFUND']).gte('entry_date', iso(addDays(today0, -120))).limit(2000), 'Payments'),
       ask(sb.from('jobber_invoices').select('total').eq('status', 'draft').limit(1000), 'Draft invoices'),
-      ask(sb.from('jobber_jobs').select('done_uninvoiced_total').gt('done_uninvoiced_total', 0.005).not('status', 'eq', 'archived').limit(1000), 'Jobs to invoice')])
+      ask(sb.from('jobber_jobs').select('done_uninvoiced_total').gt('done_uninvoiced_total', 0.005).not('status', 'eq', 'archived').limit(1000), 'Jobs to invoice'),
+      ask(sb.from('jobber_invoices').select('total,issued_date,status').not('status', 'eq', 'draft').gte('issued_date', iso(addDays(today0, -98))).limit(2000), 'Invoices sent')])
       .then(function (r) {
         var V = r[5], past = V.filter(function (v) { var t = time(v.start_at); return t >= back.getTime() && t < today0.getTime(); });
         var waiting = { drafts: r[9].reduce(function (t, x) { return t + num(x.total); }, 0), unbilled: r[10].reduce(function (t, x) { return t + num(x.done_uninvoiced_total); }, 0) };
-        return planData(r[0], (r[1][0] || {}).value, r[2], r[3][0] || null, r[4], V, past, r[6], r[7], r[8], waiting, now); });
+        return planData(r[0], (r[1][0] || {}).value, r[2], r[3][0] || null, r[4], V, past, r[6], r[7], r[8], waiting, now, r[11]); });
   }
   /* Job timing: how long each job was scheduled for against how long people were actually on site, over the last 8 weeks. */
   function jobHours() {
@@ -1408,7 +1427,7 @@
     removeForecastItem: function (id) { return savePlanValue(function (cur) { return { items: (cur.items || []).filter(function (x) { return x.id !== String(id); }) }; }); },
     /* "It's paid": something the forecast counted today because the bank hadn't shown it. Dropped from then on. */
     markForecastPaid: function (key) {
-      key = String(key || ''); if (!/^(bill|pay|owner|tax|debt|payout|inv|booked):/.test(key) || key.length > 200) throw new Error('That item can\'t be marked.');
+      key = String(key || ''); if (!/^(bill|pay|owner|tax|debt|payout|inv|booked|trend):/.test(key) || key.length > 200) throw new Error('That item can\'t be marked.');
       var cut = dPlus(ymd(new Date()), -60);
       return savePlanValue(function (cur) { var list = (cur.done || []).filter(function (k) { var m = /(\d{4}-\d{2}-\d{2})$/.exec(k); return !m || m[1] >= cut; }); if (list.indexOf(key) < 0) list.push(key); return { done: list.slice(-300) }; });
     },

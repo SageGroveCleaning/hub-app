@@ -388,7 +388,7 @@ details.hrs>.body{padding:4px 15px 10px}
 .fcchart{width:100%;height:230px;touch-action:pan-y;user-select:none;-webkit-user-select:none;cursor:grab;overflow:hidden} .fcchart svg{display:block}
 .fcgrid{stroke:var(--tp-line);stroke-width:1} .fcgrid.v{stroke-dasharray:2 4} .fcgrid.zero{stroke:var(--bad);stroke-width:1.5}
 .fcy,.fcx{fill:var(--tp-ink3);font-size:11px;font-family:inherit} .fcy{text-anchor:end} .fcx{text-anchor:middle}
-.fcexp{fill:none;stroke:var(--c1);stroke-width:2.5;stroke-linejoin:round} .fcsure{fill:none;stroke:var(--c2);stroke-width:2;stroke-dasharray:6 4}
+.fcexp{fill:none;stroke:var(--c1);stroke-width:2.5;stroke-linejoin:round}
 .fccush{stroke:var(--warn);stroke-width:1.5;stroke-dasharray:3 3} .fclow{fill:var(--c1)} .fcdot{fill:var(--tp-ink);stroke:var(--c1);stroke-width:2} .fcpickline{stroke:var(--tp-ink2);stroke-width:1}
 .fcpick{margin:4px 0 6px;font-size:13.5px;color:var(--tp-ink2);min-height:1.3em}
 .fclegend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12.5px;color:var(--tp-ink2);margin-bottom:10px} .fclegend .k{display:inline-block;width:18px;height:0;border-top:2.5px solid var(--c1);vertical-align:middle;margin-right:6px}
@@ -1231,12 +1231,12 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     var lines = '<p class="fcline">' + start + (left.length ? ' Not counting ' + esc(left.join(' or ')) + '.' : '') + '</p>';
     if (F.known) lines += '<p class="fcline fcbig">Lowest in the next 30 days: <b class="' + (F.low30.amount < 0 ? 'badtxt' : F.low30.amount < F.cushion ? 'warntxt' : '') + '">' + money(F.low30.amount) + '</b> on ' + esc(dayName(F.low30.d)) + '.</p>';
     else lines += '<p class="fcline fcbig">Biggest drop in the next 30 days: <b>' + money(F.low30.amount) + '</b> by ' + esc(dayName(F.low30.d)) + '.</p>';
-    if (NP) lines += '<p class="fcline">Cleaner pay <b>' + esc(dayName(NP.d)) + '</b>: about ' + money(NP.amount) + '. ' + (F.known ? 'After it, checking has ' + money(NP.afterSure) + ' counting only money already on its way' + (Math.abs(NP.afterExp - NP.afterSure) > 1 ? ', ' + money(NP.afterExp) + ' with money expected.' : '.') : '') + '</p>';
+    if (NP) lines += '<p class="fcline">Cleaner pay <b>' + esc(dayName(NP.d)) + '</b>: about ' + money(NP.amount) + '. ' + (F.known ? 'After it, checking has about ' + money(NP.afterExp) + '.' : '') + '</p>';
     if (F.known && F.dip) out += '<div class="tp-banner ' + (F.dip.below0 ? 'bad' : 'warn') + '" style="cursor:default;margin:0 0 12px"><span class="tp-bi">' + TP.svg('warn') + '</span>Checking ' + (F.dip.below0 ? 'goes <b>below zero</b>' : 'drops below the <b>' + money(F.cushion) + '</b> cushion') + ' on <b>' + esc(dayName(F.dip.d)) + '</b> (' + money(F.dip.amount) + '). What would help is under <b>Details</b> below the chart.</div>';
     if (F.stale != null && F.stale > 5 && !F.linked) out += '<div class="note" style="margin:0 0 10px">Regular bills and everyday spending come from bank lines that stop at ' + esc(fmtDate(F.bankThrough)) + '. Link the bank to keep them current.</div>';
     out += lines + '<div class="fcctl"><button type="button" class="tp-btn tp-ghost tp-sm" data-fcnav="-7" aria-label="Back a week">‹</button><button type="button" class="tp-btn tp-ghost tp-sm" data-fcnav="today">Today</button><button type="button" class="tp-btn tp-ghost tp-sm" data-fcnav="7" aria-label="Forward a week">›</button><span class="sp"></span><button type="button" class="tp-btn tp-ghost tp-sm" data-fcnav="fit" aria-pressed="' + (FCV.span > 35) + '">' + (FCV.span > 35 ? '5 weeks' : 'Fit') + '</button></div>' +
       '<div id="fcChart" class="fcchart" role="img" aria-label="Checking balance forecast"></div><p class="fcpick" id="fcPick" aria-live="polite"></p>' +
-      '<div class="fclegend"><span><i class="k exp"></i>With money expected</span><span><i class="k sure"></i>Only money already on its way</span>' + (F.known && F.cushion ? '<span><i class="k cush"></i>Cushion ' + money(F.cushion) + '</span>' : '') + '</div>' +
+      (F.known && F.cushion ? '<div class="fclegend"><span><i class="k exp"></i>Checking</span><span><i class="k cush"></i>Cushion ' + money(F.cushion) + '</span></div>' : '') +
       '';
     var more = '<div id="fcList">' + fcList() + '</div>';
     if (F.known && F.dip) {
@@ -1248,7 +1248,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       more += '<div class="fchelp"><h4>What would help</h4>' + tips.map(function (t) { return '<p>' + t + '</p>'; }).join('') + '</div>';
     }
     var pay = F.pay.fixed ? 'a set ' + money(P.numbers.payroll) + ' a week' : 'hours booked and clocked × each person\'s rate' + (F.pay.ratio !== 1 ? ', adjusted ' + (F.pay.ratio > 1 ? 'up ' : 'down ') + Math.round(Math.abs(F.pay.ratio - 1) * 100) + '% to match what was really paid over the last ' + F.pay.ratioWeeks + ' pay days' : '');
-    more += '<div class="note fcnote">An estimate. <b>Money in:</b> Jobber payouts already on the way (sure), open invoices on their due date and booked visits on the day (expected), each landing 2 business days later, less ' + P.numbers.feePct + '% card fees' + (F.capital ? ' and ' + F.capital.hold + '% held for ' + esc(F.capital.lender) + (F.capital.off ? ' until about ' + esc(fmtDate(F.capital.off)) : '') + ' (about ' + money(F.capital.left) + ' left: ' + money(F.capital.balance) + ' typed in under Debts' + (F.capital.since ? ' on ' + esc(fmtDate(F.capital.since)) : '') + ', less about ' + money(F.capital.held) + ' Jobber has held since)' : '') + '. Clients who last paid by check or cash have no card fee or hold. ' +
+    more += '<div class="note fcnote">An estimate. <b>Money in:</b> Jobber payouts already on the way, open invoices on their due date and booked visits on the day, each landing 2 business days later. Each week is also expected to bill what the last ' + F.trend.weeks + ' weeks did (about ' + money(F.trend.week) + ' a week); what booked visits don\'t cover counts as usual work not booked yet, from 2 weeks out (half in the second week), with cleaner pay for it at ' + F.trend.payShare + '% of the price, like the booked visits. All of it less ' + P.numbers.feePct + '% card fees' + (F.capital ? ' and ' + F.capital.hold + '% held for ' + esc(F.capital.lender) + (F.capital.off ? ' until about ' + esc(fmtDate(F.capital.off)) : '') + ' (about ' + money(F.capital.left) + ' left: ' + money(F.capital.balance) + ' typed in under Debts' + (F.capital.since ? ' on ' + esc(fmtDate(F.capital.since)) : '') + ', less about ' + money(F.capital.held) + ' Jobber has held since)' : '') + '. Clients who last paid by check or cash have no card fee or hold. ' +
       '<b>Money out:</b> cleaner pay on ' + esc(P.numbers.payDay) + 's for the week ' + (P.numbers.payLag ? 'before last' : 'just finished') + ' (' + pay + '; visits nobody is on yet count at about ' + money(F.pay.usualRate) + ' an hour), regular bills on their usual day, debt payments, owner pay (' + money(F.owner.week) + ' a week on ' + esc(F.owner.days.join(' and ')) + ')' + (P.numbers.taxWeek ? ', tax savings' : '') + ', and about ' + money(F.daily) + ' a day of everyday spending. ' +
       'It runs to ' + esc(fmtDate(F.end)) + ', where the visits booked in Jobber run out. Something due in the last 10 days that the bank hasn\'t shown yet counts today; tap <b>It\'s paid</b> if it already went out.' + (F.capital && F.capital.balance ? ' Keep ' + esc(F.capital.lender) + '\'s balance current under Debts.' : '') + '</div>';
     out += '<details class="fcmore" id="fcMore"' + (FCV.open ? ' open' : '') + '><summary><span class="tp-t"><b>Details</b><span>Each payment coming in and going out' + (F.known && F.dip ? ', what would help' : '') + ' and how this is worked out</span></span></summary>' + more + '</details>';
@@ -1261,6 +1261,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       if (x.kind === 'payout') return 'Sure · ' + plural(x.n, 'payment') + w + (x.held ? ' · ' + money(x.held) + ' held for Jobber Capital' : '');
       if (x.kind === 'inv') return 'Expected · ' + plural(x.n, 'invoice') + ' due' + w;
       if (x.kind === 'booked') return 'Estimate · ' + plural(x.n, 'booked visit') + w;
+      if (x.kind === 'trend') return 'Estimate · one-time cleans and new clients, from what the last ' + PLAN.forecast.trend.weeks + ' weeks billed';
       if (x.kind === 'pay') return 'Week of ' + fmtDate(x.week) + ' to ' + fmtDate(new Date(Date.parse(x.week + 'T12:00:00Z') + 6 * 864e5)) + (x.hrs ? ' · about ' + x.hrs + ' hours' : '') + (x.open ? ' · includes ' + plural(x.open, 'visit') + ' nobody is on yet' : '');
       return { bill: 'Regular bill', debt: 'Debt payment', owner: 'Owner pay', tax: 'Tax savings', once: 'One-time' }[x.kind] || '';
     };
@@ -1278,7 +1279,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     var F = PLAN.forecast, N = F.days.length, W = Math.max(280, el.clientWidth || 600), Hh = 230, L = 58, R = 10, T = 14, B = 26;
     FCV.span = Math.min(FCV.span, N - 1); FCV.from = Math.max(0, Math.min(FCV.from, N - 1 - FCV.span));
     var a = FCV.from, b = a + FCV.span, xs = function (i) { return L + (i - a) / FCV.span * (W - L - R); }, lo = Infinity, hi = -Infinity;
-    for (var i = a; i <= b; i++) { lo = Math.min(lo, F.days[i][0], F.days[i][1]); hi = Math.max(hi, F.days[i][0], F.days[i][1]); }
+    for (var i = a; i <= b; i++) { lo = Math.min(lo, F.days[i][1]); hi = Math.max(hi, F.days[i][1]); }
     if (F.known && F.cushion) { lo = Math.min(lo, F.cushion); hi = Math.max(hi, F.cushion); } lo = Math.min(lo, 0); hi = Math.max(hi, 0); if (hi - lo < 100) hi = lo + 100;
     var step = Math.pow(10, Math.floor(Math.log10((hi - lo) / 4))), nice = [1, 2, 2.5, 5, 10].map(function (m) { return m * step; }).filter(function (s) { return (hi - lo) / s <= 5; })[0] || step * 10;
     lo = Math.floor(lo / nice) * nice; hi = Math.ceil(hi / nice) * nice;
@@ -1289,13 +1290,13 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     for (var j = a; j <= b; j++) { var dj = fcDay(j), dd = new Date(dj + 'T12:00:00Z'), ok = every === 'm' ? dd.getUTCDate() === 1 : dd.getUTCDay() === 0 && (every === 'w' || Math.floor(j / 7) % 2 === 0);
       if (ok && xs(j) - lastX > 46) { lastX = xs(j); g += '<line x1="' + xs(j).toFixed(1) + '" x2="' + xs(j).toFixed(1) + '" y1="' + T + '" y2="' + (Hh - B) + '" class="fcgrid v"/><text x="' + xs(j).toFixed(1) + '" y="' + (Hh - 8) + '" class="fcx">' + esc(dd.toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: every === 'm' ? undefined : 'numeric' })) + '</text>'; } }
     if (F.known && F.cushion) g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + ys(F.cushion).toFixed(1) + '" y2="' + ys(F.cushion).toFixed(1) + '" class="fccush"/>';
-    g += '<path d="' + path(0) + '" class="fcsure"/><path d="' + path(1) + '" class="fcexp"/>';
+    g += '<path d="' + path(1) + '" class="fcexp"/>';
     var mi = a; for (var k = a; k <= b; k++) if (F.days[k][1] < F.days[mi][1]) mi = k;
     g += '<circle cx="' + xs(mi).toFixed(1) + '" cy="' + ys(F.days[mi][1]).toFixed(1) + '" r="4" class="fclow"/>';
     if (FCV.pick != null && FCV.pick >= a && FCV.pick <= b) g += '<line x1="' + xs(FCV.pick).toFixed(1) + '" x2="' + xs(FCV.pick).toFixed(1) + '" y1="' + T + '" y2="' + (Hh - B) + '" class="fcpickline"/><circle cx="' + xs(FCV.pick).toFixed(1) + '" cy="' + ys(F.days[FCV.pick][1]).toFixed(1) + '" r="4.5" class="fcdot"/>';
     el.innerHTML = '<svg viewBox="0 0 ' + W + ' ' + Hh + '" width="' + W + '" height="' + Hh + '" aria-hidden="true">' + g + '</svg>';
     var pk = $('#fcPick'), p = FCV.pick != null && FCV.pick >= a && FCV.pick <= b ? FCV.pick : mi;
-    if (pk) pk.innerHTML = (p === mi && FCV.pick == null ? 'Lowest in view: ' : '') + '<b>' + esc(dayName(fcDay(p))) + '</b>: ' + money(F.days[p][1]) + (Math.abs(F.days[p][1] - F.days[p][0]) > 1 ? ' · only money on its way ' + money(F.days[p][0]) : '');
+    if (pk) pk.innerHTML = (p === mi && FCV.pick == null ? 'Lowest in view: ' : '') + '<b>' + esc(dayName(fcDay(p))) + '</b>: ' + money(F.days[p][1]);
     if (!el.dataset.wired) { el.dataset.wired = '1'; fcWire(el); }
   }
   /* Drag the chart sideways to move through time, as far as you like either way; tap to read a day. */
@@ -1327,7 +1328,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       '<div class="tp-label">Owner pay goes out on</div><div class="chips" id="fcODays">' + ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(function (d) { return '<button type="button" class="chip' + (days.indexOf(d) >= 0 ? ' on' : '') + '" data-d="' + d + '" aria-pressed="' + (days.indexOf(d) >= 0) + '">' + d + '</button>'; }).join('') + '</div>' +
       '<label class="tp-label" for="fcTax">Moved to tax savings a week</label><div class="money"><input class="tp-input" id="fcTax" inputmode="decimal" placeholder="0" value="' + v(n.taxWeek || '') + '"></div>' +
       '<div class="fgrid"><div><label class="tp-label" for="fcFee">Jobber card fee, %</label><input class="tp-input" id="fcFee" inputmode="decimal" value="' + v(n.feePct) + '"></div><div><label class="tp-label" for="fcHold">Held for Jobber Capital, %</label><input class="tp-input" id="fcHold" inputmode="decimal" value="' + v(n.holdPct) + '"></div></div>' +
-      '<label class="fcchk"><input type="checkbox" id="fcBooked"' + (n.booked !== false ? ' checked' : '') + '> Count booked visits as money expected</label>' +
+      '<label class="fcchk"><input type="checkbox" id="fcBooked"' + (n.booked !== false ? ' checked' : '') + '> Count booked visits and usual new work as money coming in</label>' +
       '<div class="tp-err" id="fcErr" role="alert"' + (err ? '' : ' hidden') + '>' + esc(err || '') + '</div><div class="acts"><button type="button" class="tp-btn" id="fcSave">Save</button><button type="button" class="tp-btn tp-ghost" data-fcrates>Pay rates</button><button type="button" class="tp-btn tp-ghost" data-close>Cancel</button></div>');
     $('#fcODays').addEventListener('click', function (e) { var c = e.target.closest('.chip'); if (!c) return; c.classList.toggle('on'); c.setAttribute('aria-pressed', c.classList.contains('on')); });
     $('#fcSave').addEventListener('click', function () { this.disabled = true;

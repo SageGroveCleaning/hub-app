@@ -296,6 +296,14 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
     const ck = F.items.filter(x => x.kind === 'booked' && /check or cash/.test(x.name)), cd = F.items.filter(x => x.kind === 'booked' && !/check or cash/.test(x.name));
     return { n: F.days.length, end: F.end, today: F.today, ck: ck.length && ck.every(x => x.amount === 100 * x.n), cd: cd.length && cd.every(x => x.amount <= 200 * x.n * 0.97 + 0.01), open: F.items.filter(x => x.kind === 'pay' && x.open > 0).length, rate: F.pay.usualRate, cap: F.capital }; });
   ok(fe.n < 130 && fe.n >= 60 && fe.ck && fe.cd, 'forecast: stops where the booked visits run out; clients who pay by check have no card fee or Capital hold');
+  const ft = await s.page.evaluate(() => { const D = 864e5, now = new Date(), at = n => new Date(now.getTime() + n * D).toISOString();
+    const V = []; for (let n = -20; n <= 90; n += 7) V.push({ id: 'v' + n, start_at: at(n), end_at: at(n + 0.1), all_day: false, price: 500, assigned_names: ['Pat Made-up'], client_name: 'Card Client', is_complete: n < 0, time_entry_ids: [] });
+    const billed = []; for (let n = 1; n <= 91; n += 7) billed.push({ total: 1000, issued_date: at(-n), status: 'paid' });
+    const F = window.HUBNEW._forecast({ visits: V, billed: billed, pay: [{ record_type: 'JobberPaymentsCreditCardPaymentRecord', adjustment_type: 'PAYMENT', amount: 100, entry_date: at(-3), client_name: 'Card Client' }] });
+    const tr = F.items.filter(x => x.kind === 'trend'), near = tr.filter(x => x.d <= F.today.slice(0, 10) && false);
+    const off = window.HUBNEW._forecast({ visits: V, billed: billed, P: { booked: false } });
+    return { week: F.trend.week, n: tr.length, firstLead: tr.length ? Math.round((Date.parse(tr[0].d) - Date.parse(F.today)) / D) : -1, full: tr.filter(x => Math.abs(x.amount - 500 * 0.97) < 1).length, off: off.items.filter(x => x.kind === 'trend').length }; });
+  ok(ft.week === 1000 && ft.n > 5 && ft.firstLead >= 7 && ft.full > 3 && ft.off === 0, 'forecast: weeks are expected to bill the 13-week average; what booked visits don\'t cover counts as usual work not booked yet, from 2 weeks out');
   ok(fe.open > 0 && fe.rate === 20, 'forecast: visits nobody is on yet still count toward cleaner pay at the usual rate');
   ok(fe.cap && fe.cap.held > 100 && fe.cap.held < 120 && fe.cap.left === Math.round((5000 - fe.cap.held) * 100) / 100, 'forecast: the Jobber Capital balance goes down by what Jobber has held since it was typed in');
   ok(lt.covered && lrow('Supplies').status === 'near' && lrow('Supplies').left === 20 && lrow('_owner').status === 'over' && lrow('_owner').spent === 2100 && lrow('_owner').left === -100 && lrow('Marketing').status === 'ok', 'limits: close at 80%, over past the limit, owner pay counted net of money put back');
@@ -329,7 +337,7 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
   await noSideScroll(s.page, 'plan'); await s.page.screenshot({ path: path.join(shots, 'plan.png'), fullPage: true });
   ok(!(await s.page.isVisible('#fcList')) && /Details/.test(await text(s.page, '#fcMore > summary')), 'the list under the forecast starts folded up');
   await s.page.click('#fcMore > summary'); await s.page.waitForTimeout(150); ok(await s.page.isVisible('#fcList'), 'tapping Details opens the list');
-  ok(await s.page.$('#fcChart svg path.fcexp') && await s.page.$('#fcChart svg path.fcsure') && (await s.page.$$('#fcList .fcitem')).length >= 5 && /(Lowest|Biggest drop) in the next 30 days/.test(await text(s.page, '#tab-money')), 'the forecast draws both lines and lists what is coming in and going out');
+  ok(await s.page.$('#fcChart svg path.fcexp') && !(await s.page.$('#fcChart svg path.fcsure')) && (await s.page.$$('#fcList .fcitem')).length >= 5 && /(Lowest|Biggest drop) in the next 30 days/.test(await text(s.page, '#tab-money')), 'the forecast draws one line and lists what is coming in and going out');
   const head0 = await text(s.page, '.fclisthead'); await s.page.click('[data-fcnav="7"]'); await s.page.waitForTimeout(200); ok((await text(s.page, '.fclisthead')) !== head0, 'the forward button moves the forecast a week');
   { const box = await (await s.page.$('#fcChart')).boundingBox(); await s.page.mouse.move(box.x + box.width * 0.7, box.y + 100); await s.page.mouse.down(); await s.page.mouse.move(box.x + box.width * 0.2, box.y + 100, { steps: 8 }); await s.page.mouse.up(); await s.page.waitForTimeout(200);
     const head1 = await text(s.page, '.fclisthead'); ok(head1 !== head0 && /In view/.test(head1), 'dragging the chart moves through time'); }
