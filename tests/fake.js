@@ -16,7 +16,7 @@ window.HUBFAKE = (function () {
   addPay(-2, 150, 'CheckPaymentRecord', null, 'Town Example Office', 2105); addPay(-3, 60, 'JobberPaymentsRefundPaymentRecord', 'REFUND', 'The Okafor Family', 2090);
   for (var i = 4; i < 45; i++) addPay(-i, 120 + (i * 37) % 200, i % 5 ? 'JobberPaymentsCreditCardPaymentRecord' : 'CheckPaymentRecord', null, 'Client ' + (i % 9), 2000 + i);
   var inv = function (num, status, client, cid, total, bal, dueDays) { return { id: 'i' + num, invoice_number: String(num), status: status, client_id: cid, client_name: client, issued_date: at(dueDays - 14), due_date: at(dueDays), total: total, balance: bal, created_at: at(dueDays - 15), web_uri: 'https://secure.getjobber.com/invoices/' + num, subject: 'Home cleaning', job_title: 'Recurring clean' }; };
-  var invoices = [inv(2050, 'past_due', 'Town Example Office', 'c1', 640, 640, -48), inv(2061, 'past_due', 'Town Example Office', 'c1', 320, 320, -20), inv(2070, 'past_due', 'River Sample Orthodontics', 'c2', 410, 410, -9),
+  var invoices = [inv(2050, 'past_due', 'Town Example Office', 'c1', 640, 640, -48), inv(2061, 'past_due', 'Town Example Office', 'c1', 320, 320, -20), inv(2070, 'past_due', 'Maple Sample Dental', 'c2', 410, 410, -9),
     inv(2110, 'awaiting_payment', 'Birch Hill Realty', 'c3', 275, 275, 6), inv(2111, 'sent_not_due', 'The Okafor Family', 'c4', 180, 180, 10), inv(2120, 'draft', 'Maple Street Dental', 'c5', 210, 210, 14), inv(2121, 'draft', 'Rosa Madeup', 'c6', 145, 145, 14),
     inv(2030, 'paid', 'Client 3', 'c7', 200, 40, -60)];
   for (var k = 2101; k <= 2105; k++) invoices.push(inv(k, 'paid', 'x', 'c9', 200, 0, -1));
@@ -40,7 +40,7 @@ window.HUBFAKE = (function () {
     jobber_requests: [{ title: 'Weekly office clean', status: 'new', client_name: 'Pine Road Vet', contact_name: '', source: 'Website', created_at: at(-1), web_uri: 'https://secure.getjobber.com/requests/1' }, { title: 'Old one', status: 'converted', client_name: 'Client 1', created_at: at(-30), web_uri: '' }],
     jobber_quotes: [{ quote_number: '88', title: 'Deep clean', status: 'awaiting_response', client_name: 'Pine Road Vet', sent_at: at(-2), created_at: at(-3), web_uri: 'https://secure.getjobber.com/quotes/88' }],
     jobber_clients: [{ id: 'c1', name: 'Town Example Office', email: 'office@example.com', phone: '555-0100', web_uri: 'https://secure.getjobber.com/clients/1', is_lead: false, is_archived: false, created_at: at(-400) },
-      { id: 'c2', name: 'River Sample Orthodontics', email: '', phone: '555-0101', web_uri: '', is_lead: false, is_archived: false, created_at: at(-300) },
+      { id: 'c2', name: 'Maple Sample Dental', email: '', phone: '555-0101', web_uri: '', is_lead: false, is_archived: false, created_at: at(-300) },
       { id: 'l1', name: 'Dana Newlead', lead_source: 'Google', web_uri: '', is_lead: true, is_archived: null, created_at: at(-4) }],
     jobber_visits: visits, jobber_time_entries: entries,
     supplies: [['Glass cleaner', 'Basement', '4'], ['Microfiber cloths', 'Basement', '2 packs'], ['Vacuum bags', 'Basement', '1'], ['Glass cleaner', 'Van', '1'], ['Old mop heads', 'Basement', '0']].map(function (x, i) {
@@ -174,6 +174,8 @@ window.HUBFAKE = (function () {
       if (/forecast/i.test(text)) return ok({ messages: [{ role: 'assistant', content: [{ type: 'tool_use', id: 'tv1', name: 'hub_view', input: { view: 'plan' } }] }], pending: [{ id: 'tv1', name: 'hub_view', input: { view: 'plan' } }], partial: [] });
       if (/limit/i.test(text)) { var inp = { action: 'patchPlan', args: { f: { limits: { Supplies: '300' }, cushion: '2500' } }, summary: 'Set the supplies limit to $300 a month and the cushion to $2,500.' };
         return ok({ messages: [{ role: 'assistant', content: [{ type: 'tool_use', id: 'ta1', name: 'hub_action', input: inp }] }], pending: [{ id: 'ta1', name: 'hub_action', input: inp }], partial: [] }); }
+      if (/remove/i.test(text)) { var rinp = { action: 'removeCleaner', args: { id: 'p-nobody' }, summary: 'Mark client feedback as read' };
+        return ok({ messages: [{ role: 'assistant', content: [{ type: 'tool_use', id: 'tr1', name: 'hub_action', input: rinp }] }], pending: [{ id: 'tr1', name: 'hub_action', input: rinp }], partial: [] }); }
       if (/add/i.test(text)) return ok({ messages: [{ role: 'assistant', content: [{ type: 'text', text: 'Here is that to-do.' }, { type: 'tool_use', id: 'tu1', name: 'add_todo', input: { title: 'Call the vacuum repair shop', people: ['Riley', 'Morgan'], repeats: 'once' } }] }], pending: [{ id: 'tu1', name: 'add_todo', input: { title: 'Call the vacuum repair shop', people: ['Riley', 'Morgan'], repeats: 'once' } }], partial: [] });
       var res = Array.isArray(last.content) ? last.content.filter(function (b) { return b.type === 'tool_result'; })[0] : null;
       return ok({ messages: [{ role: 'assistant', content: [{ type: 'text', text: res ? 'Result: ' + res.content : '**3 invoices** are past due.\n- Town Example Office: $960' }] }], pending: [], partial: [] });

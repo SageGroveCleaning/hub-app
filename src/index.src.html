@@ -1554,11 +1554,16 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       var det = function (v) { if (v == null || v === '') return ''; if (typeof v !== 'object') return esc(String(v)); if (Array.isArray(v)) return v.map(det).join(', ');
         return Object.keys(v).filter(function (k) { return v[k] != null && v[k] !== ''; }).map(function (k) { return esc(k) + ': ' + det(v[k]); }).join(' · '); };
       var args = a.args && typeof a.args === 'object' ? a.args : {}, d = Object.keys(args).map(function (k) { return det(args[k]); }).filter(Boolean).join(' · ');
-      return b(a.summary || AIVA_LABELS[a.action] || a.action) + '<br><span class="muted small">' + esc(AIVA_LABELS[a.action] || a.action) + (d ? ': ' + d : '') + '</span>';
+      // What will really happen comes first, in the hub's own words. A.I.V.A.'s summary is only shown under it, since it could be steered by text in the data.
+      return b(AIVA_LABELS[a.action] || a.action) + (d ? ': ' + d : '') + (a.summary ? '<br><span class="muted small">A.I.V.A. says: "' + esc(a.summary) + '"</span>' : '') +
+        (aivaRisky(p) ? '<br><span class="warntxt small">Hard to undo. Approve asks twice.</span>' : '');
     }
     return esc(p.name);
   }
   var AIVA_LABELS = {};
+  /* Changes that are hard to undo: Approve has to be tapped twice. */
+  var AIVA_RISKY = ['unlinkBank', 'pickBankAccounts', 'removeCleaner', 'saveCleaner', 'setOfficeJobber', 'saveDebt', 'removeTodo', 'removeSupply', 'putOffers'];
+  function aivaRisky(p) { return !!p && p.name === 'hub_action' && AIVA_RISKY.indexOf((p.input || {}).action) >= 0; }
   function openAssistant() {
     if (!Object.keys(AIVA_LABELS).length) call('getAivaActions').then(function (j) { AIVA_LABELS = JSON.parse(j); }).catch(function () {});
     if ($('#chatText')) chatDraft = $('#chatText').value;
@@ -1568,7 +1573,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       '<div class="chips">' + ideas.map(function (q) { return '<button type="button" class="chip" data-ask="' + esc(q) + '">' + esc(q) + '</button>'; }).join('') + '</div>';
     var pend = chatPending ? chatPending.pending.map(function (p) { var r = chatPending.results[p.id];
       return '<div class="deep chg"><span class="eyebrow muted">Suggested change</span><p>' + changeText(p) + '</p>' + (r ? '<p class="muted small">' + esc(r.shown) + '</p>'
-        : '<div class="acts"><button type="button" class="tp-btn tp-sm" data-chgyes="' + esc(p.id) + '">Approve</button><button type="button" class="tp-btn tp-sm tp-ghost" data-chgno="' + esc(p.id) + '">Skip</button></div>') + '</div>'; }).join('') : '';
+        : '<div class="acts"><button type="button" class="tp-btn tp-sm" data-chgyes="' + esc(p.id) + '">' + ((chatPending.armed || {})[p.id] ? 'Tap again to confirm' : 'Approve') + '</button><button type="button" class="tp-btn tp-sm tp-ghost" data-chgno="' + esc(p.id) + '">Skip</button></div>') + '</div>'; }).join('') : '';
     TG.sheet(TG.sheetHead('A.I.V.A.', 'The hub assistant') + '<div class="chatlog" id="chatLog" aria-live="polite">' + (chat.length ? chatBubbles() : intro) + pend +
       (chatBusy ? '<div class="cb ai wait"><span class="tp-mk tp-sm"></span><span>Looking that up…</span></div>' : '') +
       (chatErr ? '<div class="tp-err" role="alert">' + esc(chatErr) + ' <button type="button" class="linkbtn" id="chatRetry">Try again</button></div>' : '') + '</div>' +
@@ -1579,7 +1584,10 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     $('#chatForm').addEventListener('submit', function (e) { e.preventDefault(); var v = $('#chatText').value.trim(); if (v && !chatBusy) { $('#chatText').value = ''; chatDraft = ''; chatSend(v); } });
     $('#chatText').addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('#chatSend').click(); } });
     $$('#chatLog [data-ask]').forEach(function (b) { b.addEventListener('click', function () { chatSend(b.dataset.ask); }); });
-    $$('#chatLog [data-chgyes]').forEach(function (b) { b.addEventListener('click', function () { b.disabled = true; b.innerHTML = '<span class="tp-mk tp-sm tp-white"></span>'; chatDecide(b.dataset.chgyes, true); }); });
+    $$('#chatLog [data-chgyes]').forEach(function (b) { b.addEventListener('click', function () {
+      var P = chatPending, id = b.dataset.chgyes, p = P && P.pending.filter(function (x) { return x.id === id; })[0];
+      if (aivaRisky(p) && !(P.armed || {})[id]) { P.armed = P.armed || {}; P.armed[id] = true; b.textContent = 'Tap again to confirm'; return; }   // hard to undo: a second tap saves
+      b.disabled = true; b.innerHTML = '<span class="tp-mk tp-sm tp-white"></span>'; chatDecide(b.dataset.chgyes, true); }); });
     $$('#chatLog [data-chgno]').forEach(function (b) { b.addEventListener('click', function () { chatDecide(b.dataset.chgno, false); }); });
     if ($('#chatRetry')) $('#chatRetry').addEventListener('click', chatGo);
     if ($('#chatNew')) $('#chatNew').addEventListener('click', function () { chat = []; chatPending = null; chatErr = ''; chatBusy = false; sess.set('sg-chat', '[]'); openAssistant(); });

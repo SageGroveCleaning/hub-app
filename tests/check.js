@@ -191,6 +191,12 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
   await s.page.screenshot({ path: path.join(shots, 'assistant-action.png') });
   await s.page.click('#chatLog [data-chgyes]'); await s.page.waitForTimeout(900);
   let ap = await s.page.evaluate(() => window.HUBCALL('getPlan').then(JSON.parse)); ok(ap.numbers.limits.Supplies === 300 && ap.numbers.cushion === 2500 && /Result: Saved\./.test(await text(s.page, '#chatLog')), 'approving a hub action saves it');
+  await s.page.fill('#chatText', 'remove that'); await s.page.click('#chatSend'); await s.page.waitForTimeout(600);
+  ok(/^Take a cleaner off the list/.test(await s.page.$eval('#chatLog .chg p b', e => e.textContent)) && /A\.I\.V\.A\. says: "Mark client feedback as read"/.test(await text(s.page, '#chatLog .chg')), 'a hub action card leads with what really happens; A.I.V.A.\'s summary only sits under it');
+  await s.page.click('#chatLog [data-chgyes]'); await s.page.waitForTimeout(500);
+  ok(!/Result: (Saved|It did not save)/.test((await text(s.page, '#chatLog')).split('remove that').pop()) && /Tap again to confirm/.test(await text(s.page, '#chatLog .chg')), 'a hard-to-undo change does nothing on the first tap');
+  await s.page.click('#chatLog [data-chgyes]'); await s.page.waitForTimeout(900);
+  ok(/Result: (Saved|It did not save)/.test((await text(s.page, '#chatLog')).split('remove that').pop()), 'the second tap runs it');
   const rc = (n, a) => s.page.evaluate(([n2, a2]) => window.HUBCALL('runAssistantChange', [n2, a2]).then(x => x, e => ({ err: e.message })), [n, a]);
   let ra = await rc('hub_action', { action: 'logOutreach', args: {} }); ok(/isn.t available/.test(ra.err), 'marking a client as texted is not something A.I.V.A. can do');
   ra = await rc('hub_action', { action: 'patchPlan', args: { f: { payRate: '30' } } }); ap = await s.page.evaluate(() => window.HUBCALL('getPlan').then(JSON.parse));
