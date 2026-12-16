@@ -539,6 +539,38 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
   const later = await s.page.evaluate(() => window.HUBCALL('submitExpense', []).then(() => 'saved', e => e.message));
   ok(/hasn.t moved/.test(later), 'not-yet-moved actions say so instead of failing silently'); await s.ctx.close();
 
+  // iPhone Duo: folded, open, sideways, Split View (screen always reports 466 x 678)
+  const duo = async (w, h) => { const ctx = await browser.newContext({ viewport: { width: w, height: h }, screen: { width: 466, height: 678 }, deviceScaleFactor: 1 });
+    await ctx.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort()); const page = await ctx.newPage(); const errs = []; page.on('pageerror', e => errs.push(String(e)));
+    await page.addInitScript(() => { window.FAKE_ROLE = 'owner'; }); await page.addInitScript({ path: path.join(__dirname, 'fake.js') });
+    await page.goto('http://localhost:8765/'); await page.waitForTimeout(900); return { page, ctx, errs }; };
+  const tabTo = async (page, t) => { await page.evaluate(x => document.querySelector(`#nav [data-tab="${x}"]`).click(), t); await page.waitForTimeout(600); };
+  for (const [w, h, label] of [[466, 678, 'folded'], [382, 678, 'folded, old status bar'], [678, 466, 'folded sideways'], [669, 951, 'open'], [951, 669, 'open sideways'], [469, 669, 'Split View']]) {
+    const d = await duo(w, h);
+    for (const t of ['overview', 'schedule', 'money', 'clients', 'supplies', 'more']) { if (t !== 'overview') await tabTo(d.page, t); await noSideScroll(d.page, `Duo ${label} ${t}`); }
+    if (w === 466) ok(await d.page.evaluate(() => [...document.querySelectorAll('.tp-hd button, .tp-hd a')].filter(b => { const r = b.getBoundingClientRect(); return r.width && r.top < 160 && r.right > innerWidth - 84; }).length === 0), 'Duo folded: header buttons stay clear of the clock pill');
+    ok(await d.page.evaluate(() => [...document.querySelectorAll('.tp-hd .tp-hbtn.tp-icon')].every(b => { const r = b.getBoundingClientRect(); return !r.width || (r.width >= 44 && r.height >= 44); })), `Duo ${label}: header buttons are 44 px or more`);
+    if (w === 669) {
+      await tabTo(d.page, 'money'); await d.page.waitForTimeout(500);
+      const m = await d.page.evaluate(() => { const L = document.querySelector('.mnyL').getBoundingClientRect(), R = document.querySelector('.mnyR').getBoundingClientRect(); return { lr: L.right, rl: R.left }; });
+      ok(m.lr < 334 && m.rl > 334 && m.rl - m.lr <= 16, 'Duo open: Money splits into two panes with the gap on the fold');
+      await tabTo(d.page, 'overview');
+      const o = await d.page.evaluate(() => { const c = document.querySelectorAll('#tab-overview .cols.wide > div'); return c.length === 2 ? [c[0].getBoundingClientRect().right, c[1].getBoundingClientRect().left] : null; });
+      ok(o && o[0] < 334 && o[1] > 334, 'Duo open: Home has two panes split at the fold');
+      await d.page.evaluate(() => document.body.insertAdjacentHTML('beforeend', '<div class="toast" id="duoToast">Saved</div>'));
+      const tt = await d.page.evaluate(() => { const t = document.querySelector('#duoToast'); if (!t) return null; const r = t.getBoundingClientRect(); return [r.left, r.right]; });
+      ok(tt && tt[0] > 334, 'Duo open: toasts sit in the right pane, off the fold');
+    }
+    if (w === 466) {   // fold and unfold mid-task keeps the tab and what was typed
+      await tabTo(d.page, 'clients'); await d.page.fill('#clientQ', 'Oka'); await d.page.setViewportSize({ width: 669, height: 951 }); await d.page.waitForTimeout(500);
+      ok(await d.page.inputValue('#clientQ') === 'Oka' && await d.page.isVisible('#tab-clients'), 'Duo: unfolding keeps the open tab and the search text');
+      await tabTo(d.page, 'money'); await d.page.waitForTimeout(400); await d.page.setViewportSize({ width: 466, height: 678 }); await d.page.waitForTimeout(500);
+      const cw = await d.page.evaluate(() => { const s = document.querySelector('#fcChart svg'); return s ? s.getBoundingClientRect().width : 0; });
+      ok(cw > 0 && cw <= 466, 'Duo: folding redraws the forecast chart to the new width');
+    }
+    ok(!d.errs.length, `Duo ${label}: no page errors ` + d.errs.join(' | ')); await d.ctx.close();
+  }
+
   console.log(`${checks} checks, ${problems} problems`);
   await browser.close(); server.close(); process.exit(problems ? 1 : 0);
 })();

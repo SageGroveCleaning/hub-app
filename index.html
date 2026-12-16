@@ -66,7 +66,7 @@
 /* ---- page + moving color field ---- */
 *{box-sizing:border-box}
 html{background:var(--g1)}
-.tp-page{margin:0;min-height:100vh;font:16px/1.5 var(--tp-font);color:var(--tp-ink);-webkit-text-size-adjust:100%;text-size-adjust:100%;overflow-x:hidden;
+.tp-page{margin:0;min-height:100vh;min-height:100dvh;font:16px/1.5 var(--tp-font);color:var(--tp-ink);-webkit-text-size-adjust:100%;text-size-adjust:100%;overflow-x:hidden;
   background:linear-gradient(160deg,var(--g1) 0%,var(--g2) 48%,var(--g3) 100%) fixed;-webkit-font-smoothing:antialiased}
 .bgfx{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:0}
 .bgfx i{position:absolute;border-radius:50%;filter:blur(80px);opacity:var(--blobop)}
@@ -99,7 +99,7 @@ h3{margin:0 0 4px;font-size:16.5px;letter-spacing:-.2px}
 .tp-hbtn{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.26);border-radius:11px;color:#fff;cursor:pointer;font:13px var(--tp-font);
   white-space:nowrap;padding:6px 11px;transition:background .15s;display:inline-flex;align-items:center;justify-content:center;gap:6px}
 .tp-hbtn:hover{background:rgba(255,255,255,.22)}
-.tp-hbtn.tp-icon{width:40px;height:40px;padding:0;flex:none}
+.tp-hbtn.tp-icon{width:44px;height:44px;padding:0;flex:none}
 .tp-hbtn svg{width:19px;height:19px}
 .tp-hbtn.spin svg{animation:tp-turn 1s linear infinite}
 :root[data-theme="dark"] .i-moon,:root[data-theme="light"] .i-sun{display:none}
@@ -159,7 +159,7 @@ button.hero{cursor:pointer}
 .tp-sect .sp{flex:1}
 .tp-sect .cnt{color:var(--tp-ink2);font-weight:600;text-transform:none;letter-spacing:0;font-size:13px;white-space:nowrap}
 .tp-sect button,.tp-sect a{white-space:nowrap;flex:none}
-.tp-sect button,.tp-sect a{background:none;border:0;color:var(--tp-ink);font:650 12.5px var(--tp-font);cursor:pointer;text-transform:none;letter-spacing:0;padding:10px 4px;margin:-10px 0;text-decoration:underline;text-underline-offset:3px}
+.tp-sect button,.tp-sect a{background:none;border:0;color:var(--tp-ink);font:650 12.5px var(--tp-font);cursor:pointer;text-transform:none;letter-spacing:0;padding:0 6px;margin:-14px 0;min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center;text-decoration:underline;text-underline-offset:3px}
 .glass>.tp-sect{margin:14px 15px 4px}
 .sub{display:flex;justify-content:space-between;gap:10px;padding:10px 15px 4px;font-size:12px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--tp-ink2)}
 .sub .num{letter-spacing:0}
@@ -299,7 +299,7 @@ a.rowact{line-height:1}
 .tp-btn.tp-ghost{background:var(--tp-card);color:var(--tp-ink);border:1px solid var(--tp-line);box-shadow:none}
 .tp-btn.tp-danger{background:none;color:var(--bad);border:1px solid var(--bad);box-shadow:none}
 .tp-btn.tp-block{width:100%}
-.tp-btn.tp-sm{min-height:40px;padding:8px 14px;font-size:14px;border-radius:12px}
+.tp-btn.tp-sm{min-height:44px;padding:8px 14px;font-size:14px;border-radius:12px}
 .tp-btn svg{width:18px;height:18px}
 .btnrow{display:flex;gap:10px;flex-wrap:wrap;padding:4px 15px 14px}
 .ibtn{width:44px;height:44px;border-radius:14px;flex:none;display:flex;align-items:center;justify-content:center;cursor:pointer;position:relative;
@@ -323,7 +323,7 @@ input[type=date].tp-input::-webkit-calendar-picker-indicator{filter:var(--pickfi
 .tp-err{color:var(--bad);background:var(--bad-bg);border-radius:10px;padding:10px 12px;font-size:14px;margin-top:10px}
 .tp-okmsg{color:var(--ok);background:var(--ok-bg);border-radius:10px;padding:10px 12px;font-size:14px;margin-top:10px}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
-.chip{background:var(--tp-card);border:1px dashed var(--tp-line);color:var(--tp-ink);border-radius:99px;font:600 13px var(--tp-font);padding:7px 13px;cursor:pointer;min-height:40px}
+.chip{background:var(--tp-card);border:1px dashed var(--tp-line);color:var(--tp-ink);border-radius:99px;font:600 13px var(--tp-font);padding:7px 13px;cursor:pointer;min-height:44px}
 .chip span{color:var(--tp-ink2);font-weight:500;margin-left:3px}
 .chip.on{background:var(--tp-btn);border:1px solid var(--tp-btn);color:var(--tp-btn-ink)}
 .chip.on span{color:inherit;opacity:.8}
@@ -371,7 +371,7 @@ input[type=date].tp-input::-webkit-calendar-picker-indicator{filter:var(--pickfi
 
 /* ---- accordion (to-do items, trends) ---- */
 .budwrap{overflow-x:auto;margin:6px -4px 4px}.bud{width:100%;border-collapse:collapse;font-size:13.5px}.bud th,.bud td{padding:7px 5px;text-align:right;white-space:nowrap;border-bottom:1px solid var(--tp-line)}.bud th:first-child{text-align:left;font-weight:500;color:var(--tp-ink2);white-space:normal}.bud thead th{font-weight:650;color:var(--tp-ink)}.bud tr.tot th,.bud tr.tot td{font-weight:700;border-bottom:0;font-size:14.5px;color:var(--tp-ink)}.bud tr.tot td.badtxt{color:var(--bad)}.bud tr.tot td.oktxt{color:var(--ok)}
-.pfpad{padding:12px 15px}details.pf>summary .rt{display:flex;flex-direction:column;align-items:flex-end;line-height:1.2}details.pf>summary .rt .small{font-size:11.5px}details.pf>summary>.amt{font:700 15px var(--tp-font);font-variant-numeric:tabular-nums;white-space:nowrap}.pfacts{display:flex;flex-wrap:wrap;gap:8px;padding:10px 15px;border-top:1px solid var(--tp-line)}details.pf>.body .tp-stats{padding:12px 12px 0}details.pf>.body>.note:first-child{border-top:0}
+.pfpad{padding:12px 15px}[data-fcnav]{min-width:44px}.seg.mini button{min-height:44px}details.pf>summary .rt{display:flex;flex-direction:column;align-items:flex-end;line-height:1.2}details.pf>summary .rt .small{font-size:11.5px}details.pf>summary>.amt{font:700 15px var(--tp-font);font-variant-numeric:tabular-nums;white-space:nowrap}.pfacts{display:flex;flex-wrap:wrap;gap:8px;padding:10px 15px;border-top:1px solid var(--tp-line)}details.pf>.body .tp-stats{padding:12px 12px 0}details.pf>.body>.note:first-child{border-top:0}
 details.fcmore{border-top:1px solid var(--tp-line);margin-top:12px}details.fcmore>summary{list-style:none;display:flex;align-items:center;gap:10px;padding:12px 2px;cursor:pointer;min-height:48px}details.fcmore>summary::-webkit-details-marker{display:none}details.fcmore>summary .tp-t{flex:1;min-width:0}details.fcmore>summary .tp-t>b{display:block;font-weight:650;font-size:15px}details.fcmore>summary .tp-t>span{display:block;font-size:12.5px;color:var(--tp-ink2);margin-top:2px}details.fcmore>summary::after{content:"";width:8px;height:8px;border-right:2px solid var(--tp-ink2);border-bottom:2px solid var(--tp-ink2);transform:rotate(45deg);margin:0 6px 4px 2px;transition:transform .2s;flex:none}details.fcmore[open]>summary::after{transform:rotate(-135deg);margin-bottom:-4px}
 details.fold{border-top:1px solid var(--tp-line)}
 details.fold:first-child{border-top:0}
@@ -493,14 +493,14 @@ body.compact .hide-compact{display:none}
 @media(max-width:700px){ .tp-who{display:none} }
 @media(max-width:400px){ .tp-row{gap:11px;padding:12px 13px} .hero .big{font-size:54px} .nav button{min-width:48px} .tp-hero h2{font-size:24px} .rowwrap>.tp-row{padding-right:98px} }
 
-@media(max-width:360px){ .hero .big{font-size:48px} .tp-hbtn.tp-icon{width:38px;height:38px} .tile .v{font-size:21px} .tp-chip{height:50px;padding:4px 8px} .tp-chip img{height:42px} .rowwrap>.tp-row{padding-right:96px} .rowwrap .tp-tile{display:none} }
+@media(max-width:360px){ .hero .big{font-size:48px} .tp-hbtn.tp-icon{width:44px;height:44px} .tile .v{font-size:21px} .tp-chip{height:50px;padding:4px 8px} .tp-chip img{height:42px} .rowwrap>.tp-row{padding-right:96px} .rowwrap .tp-tile{display:none} }
 
 /* ---- wide screens: tabs in the header, two columns ---- */
 @media(min-width:900px){
   .tp-wrap{max-width:1100px;padding-bottom:60px}
   .nav{display:none}
   .toptabs{display:flex;gap:6px;position:relative;max-width:1100px;margin:-12px auto 0;padding:0 16px 30px;align-items:center}
-  .toptabs button{position:relative;background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.22);color:rgba(255,255,255,.88);border-radius:12px;padding:9px 16px;font:600 14px var(--tp-font);cursor:pointer;display:inline-flex;align-items:center;gap:8px;min-height:42px}
+  .toptabs button{position:relative;background:rgba(255,255,255,.10);border:1px solid rgba(255,255,255,.22);color:rgba(255,255,255,.88);border-radius:12px;padding:9px 16px;font:600 14px var(--tp-font);cursor:pointer;display:inline-flex;align-items:center;gap:8px;min-height:44px}
   .toptabs button svg{width:17px;height:17px}
   .toptabs button:hover{background:rgba(255,255,255,.2)}
   .toptabs button.on{background:#fff;color:var(--hd2);border-color:#fff}
@@ -514,11 +514,62 @@ body.compact .hide-compact{display:none}
   .toast{bottom:28px}
   .seg{max-width:560px}
 }
+
+/* ---- iPhone Duo and other phones: full folded screen, two panes on the open screen, the fold kept clear ---- */
+/* status bar backing for phones where the page runs under it (black-translucent) */
+body::after{content:'';position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top,0px);background:var(--hd1);z-index:45;pointer-events:none}
+/* folded Duo: the clock pill covers the top ~160 points of the right edge; --duo-strip is set by script when iOS reports no inset */
+@media (orientation:portrait){ .tp-hd,.tp-hero{padding-right:max(16px,env(safe-area-inset-right,0px),var(--duo-strip,0px))} .updbar{max-width:min(520px,calc(100% - 28px - var(--duo-strip,0px)));margin-left:calc(var(--duo-strip,0px) / -2)} }
+@media (orientation:landscape){ .tp-hd,.tp-hero,.tp-wrap,.toptabs{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))} }
+/* short screens: slimmer header; very short: nothing sticks at the top */
+@media (max-height:620px){ .tp-hd{padding-top:calc(6px + env(safe-area-inset-top,0px));padding-bottom:0} .tp-hero{padding-top:2px;padding-bottom:24px} .tp-hero h2{font-size:22px} .tp-hero .eyebrow{font-size:11px} }
+@media (max-height:440px){ .tp-hero{padding-bottom:22px} .tp-hero p{font-size:12.5px} }
+/* two panes from 640 wide (open screen upright, closed sideways); equal side padding keeps the gap on the fold */
+.mny{display:grid;grid-template-columns:minmax(0,1fr);gap:0 14px}
+.mny>div{min-width:0}
+.cli{display:grid;grid-template-columns:minmax(0,1fr);gap:0 14px}
+.cli>*{min-width:0}
+@media (min-width:640px){
+  .tp-wrap{padding-left:16px;padding-right:16px}
+  .cols{gap:0 14px}
+  .cols.two{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+  #tab-overview .att{margin-top:-18px;position:relative}
+  .mny{grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start}
+  .mny>.mnyR{padding-top:12px}
+  .mny .seg{max-width:none}
+  .cli{grid-template-columns:minmax(0,1fr) minmax(0,1fr);grid-template-areas:"q s" "c l" "n l";align-items:start}
+  .cli>.cliQ{grid-area:q} .cli>.chips{grid-area:c} .cli>.tp-sect{grid-area:s;margin-top:0} .cli>#clientList{grid-area:l} .cli>.note{grid-area:n}
+  .flow2{column-count:2;column-gap:14px}
+  .flow2>.blk{break-inside:avoid;display:inline-block;width:100%}
+  .flow2>.blk>.tp-sect:first-child{margin-top:12px}
+}
+/* stat tiles: no half-empty last row. Three to a row, a short row splits evenly; two to a row in narrow spaces */
+.tp-stats:not(.two){grid-template-columns:repeat(6,minmax(0,1fr))}
+.tp-stats:not(.two)>*{grid-column:span 2}
+.tp-stats:not(.two)>:nth-child(3n+1):nth-last-child(2),.tp-stats:not(.two)>:nth-child(3n+2):last-child{grid-column:span 3}
+.tp-stats:not(.two)>:nth-child(3n+1):last-child{grid-column:span 6}
+@media (max-width:419px){ .tp-stats:not(.two){grid-template-columns:1fr 1fr} .tp-stats:not(.two)>*{grid-column:auto} .tp-stats:not(.two)>:last-child:nth-child(odd){grid-column:1/-1} }
+@media (min-width:640px){ .mnyL,.mnyR,.cols>div{container-type:inline-size} }
+@container (max-width:419px){
+  .tp-stats:not(.two){grid-template-columns:1fr 1fr} .tp-stats:not(.two)>*{grid-column:auto} .tp-stats:not(.two)>:last-child:nth-child(odd){grid-column:1/-1}
+  :is(.mnyL,.mnyR,.cols>div) .seg button,:is(.mnyL,.mnyR,.cols>div) .seg[data-seg] button{font-size:12.5px;padding:6px 3px;white-space:normal;line-height:1.15}
+}
+@container (min-width:760px){ .tp-stats:not(.two){grid-template-columns:repeat(auto-fit,minmax(138px,1fr))} .tp-stats:not(.two)>*{grid-column:auto} }
+@media (min-width:640px) and (max-width:899px){ .cols.wide{grid-template-columns:minmax(0,1fr) minmax(0,1fr)} }
+/* open screen upright: the fold runs down the middle, so toasts, banners, sign-in and pop-ups sit in the right pane */
+@media (min-width:640px) and (max-width:899px) and (orientation:portrait){
+  .toast{left:calc(50% + 7px);right:16px;max-width:none}
+  .updbar{left:calc(50% + 7px);right:16px;width:auto;transform:none;max-width:none;margin-left:0}
+  .tp-sheet{justify-content:flex-end;padding-right:16px}
+  .tp-sheet .tp-sx{max-width:calc(50% - 23px)}
+  #gate{justify-content:flex-end;padding-right:16px}
+  .gatebox{max-width:calc(50% - 23px)}
+}
 /* ---- to-do notes ---- */
-.rowwrap>.rowacts{position:absolute;right:10px;top:50%;margin-top:-20px;z-index:2;display:flex;gap:6px;align-items:center}
-.rowwrap.one>.tp-row{padding-right:62px}
-.rowwrap.two>.tp-row{padding-right:138px}
-.notebtn{position:relative;width:40px;height:40px;flex:none;border-radius:12px;border:1px solid var(--tp-line);background:var(--tp-card2);color:var(--tp-ink2);display:grid;place-items:center;cursor:pointer;padding:0}
+.rowwrap>.rowacts{position:absolute;right:10px;top:50%;margin-top:-22px;z-index:2;display:flex;gap:6px;align-items:center}
+.rowwrap.one>.tp-row{padding-right:66px}
+.rowwrap.two>.tp-row{padding-right:146px}
+.notebtn{position:relative;width:44px;height:44px;flex:none;border-radius:12px;border:1px solid var(--tp-line);background:var(--tp-card2);color:var(--tp-ink2);display:grid;place-items:center;cursor:pointer;padding:0}
 .notebtn svg{width:19px;height:19px}
 .notebtn.has{color:var(--tp-ink);border-color:var(--hi)}
 .notebtn i{position:absolute;top:-6px;right:-6px;min-width:18px;height:18px;border-radius:9px;background:var(--hi);color:var(--tp-btn-ink);font:600 11px/18px var(--tp-font);font-style:normal;text-align:center;padding:0 4px}
@@ -528,9 +579,9 @@ body.compact .hide-compact{display:none}
 .tnmeta b{color:var(--tp-ink)}
 .tnmeta button{margin-left:auto;background:none;border:0;padding:4px 2px;color:var(--tp-ink2);font:inherit;font-size:13px;text-decoration:underline;cursor:pointer}
 .tnempty{margin:4px 0 12px;color:var(--tp-ink2);font-size:14px}
-#tnList{max-height:38vh;overflow:auto;margin-bottom:10px}
+#tnList{max-height:38vh;max-height:38dvh;overflow:auto;margin-bottom:10px}
 [data-supimport]{display:none!important}
-.banklist{max-height:52vh;overflow:auto;margin:10px -4px 0}
+.banklist{max-height:52vh;max-height:52dvh;overflow:auto;margin:10px -4px 0}
 .banklist .tick{width:22px;height:22px;flex:none}
 /* ---- sign-in screen ---- */
 #gate{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;padding:20px;padding-bottom:max(20px,env(safe-area-inset-bottom));overflow:auto}
@@ -613,11 +664,11 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
 <div id="gate" hidden></div>
 
 <script src="vendor/supabase.js"></script>
-<script src="hub.js?v=2026.12.13.1"></script>
+<script src="hub.js?v=2026.12.16.1"></script>
 <script>
 (function () {
   'use strict';
-  var PAGE_VERSION = '2026.12.13.1';
+  var PAGE_VERSION = '2026.12.16.1';
   var D = null;
 
   /* ---------- small helpers ---------- */
@@ -915,7 +966,6 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
 
     $('#tab-overview').innerHTML = '<div class="cols wide"><div><div class="tp-overlap">' + hero + '</div>' + limitsCard() + todoCard() + tiles + '</div>' +
       '<div>' + (attention() ? '<div class="tp-rise att" style="--i:1">' + attention() + '</div>' : '') + today + collect + inquiries + '</div></div>';
-    var att = $('#tab-overview .att'); if (att && window.innerWidth >= 900) att.classList.add('tp-overlap');
   }
   /* Weekly to-dos (bookkeeper only). Each line shows the live number behind it where the hub has one. */
   function todoLive(key) {
@@ -1799,12 +1849,14 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     if (v === 'visits') {
       if (!s.ok) html += '<div class="glass">' + empty('The schedule couldn\'t load from Jobber. ' + (s.error || 'Try the refresh button.')) + '</div>';
       else {
-        if (!s.days.length || s.days[0].label !== 'Today') html += sect('Today') + '<div class="glass">' + empty('Nothing on the schedule today.') + '</div>';
+        html += '<div class="flow2">';
+        if (!s.days.length || s.days[0].label !== 'Today') html += '<div class="blk">' + sect('Today') + '<div class="glass">' + empty('Nothing on the schedule today.') + '</div></div>';
         s.days.forEach(function (d, i) {
-          html += sect(d.label, '', plural(d.visits.length, 'visit')) + '<div class="glass">' + list(d.visits, visitRow, { max: 30 }) + '</div>';
-          if (i === 0 && d.label === 'Today' && s.late.length) html += lateBlock(s);
+          html += '<div class="blk">' + sect(d.label, '', plural(d.visits.length, 'visit')) + '<div class="glass">' + list(d.visits, visitRow, { max: 30 }) + '</div>' +
+            (i === 0 && d.label === 'Today' && s.late.length ? lateBlock(s) : '') + '</div>';
         });
-        if (s.late.length && !(s.days.length && s.days[0].label === 'Today')) html += lateBlock(s);
+        if (s.late.length && !(s.days.length && s.days[0].label === 'Today')) html += '<div class="blk">' + lateBlock(s) + '</div>';
+        html += '</div>';
       }
     } else if (v === 'arrivals') {
       var ar = s.ok && s.arrivals;
@@ -2102,7 +2154,8 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     // The checking forecast sits right under the numbers at the top, for the owner and the bookkeeper, whatever tab is open.
     if (PLAN && Date.now() - PLAN_AT > 10 * 60000) loadPlanPage();   // older than 10 minutes: rework it in the background, keep showing this one
     var fcTop = me.owner || me.bookkeeper ? (PLAN ? fcView(PLAN) : (planErr ? '<div class="glass">' + empty(planErr, '<div><button type="button" class="tp-btn" data-planretry>Try again</button></div>') + '</div>' : (loadPlanPage(), '<div class="glass">' + TP.loading('Working out the checking forecast…') + '</div>'))) : '';
-    var html = hero + stats + fcTop + TG.seg('money', (c.hidden ? [] : [['history', c.bank ? 'Bank' : 'History']]).concat([['todo', 'To bill'], ['owed', 'Who owes']]).concat(me.owner || me.bookkeeper ? [['spending', 'Spending', SPEND ? SPEND.toSortCount : 0], ['plan', 'Plan']] : []), v);
+    var mTop = hero + stats + fcTop;
+    var html = TG.seg('money', (c.hidden ? [] : [['history', c.bank ? 'Bank' : 'History']]).concat([['todo', 'To bill'], ['owed', 'Who owes']]).concat(me.owner || me.bookkeeper ? [['spending', 'Spending', SPEND ? SPEND.toSortCount : 0], ['plan', 'Plan']] : []), v);
 
     if (v === 'todo') {
       var todos = [];
@@ -2126,7 +2179,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     } else {
       html += bankView();
     }
-    $('#tab-money').innerHTML = html;
+    $('#tab-money').innerHTML = '<div class="mny"><div class="mnyL">' + mTop + '</div><div class="mnyR">' + html + '</div></div>';
     if (PLAN && PLAN.forecast) fcDraw();
   }
 
@@ -2241,11 +2294,11 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     var el = $('#tab-clients'); if (!el) return;
     if (!CLIENTS) { el.innerHTML = '<div class="tp-overlap" style="height:1px"></div><div class="glass" style="margin-top:30px">' + (clientErr ? empty(clientErr, '<div><button type="button" class="tp-btn" data-clientretry>Try again</button></div>') : TP.loading('Loading clients…')) + '</div>'; if (!clientErr && tab === 'clients') loadClients(); return; }
     var n = function (k) { return CLIENTS.filter(function (c) { return k === 'owes' ? c.owes > 0 : c.kind === k; }).length; };
-    el.innerHTML = '<div class="tp-overlap" style="height:1px"></div><div style="margin-top:30px"><input class="tp-input" id="clientQ" type="search" placeholder="Search name, address, phone, cleaner or hot zone" value="' + esc(clientQ) + '" autocomplete="off"></div>' +
+    el.innerHTML = '<div class="tp-overlap" style="height:1px"></div><div class="cli" style="margin-top:30px"><input class="tp-input cliQ" id="clientQ" type="search" placeholder="Search name, address, phone, cleaner or hot zone" value="' + esc(clientQ) + '" autocomplete="off">' +
       '<div class="chips" style="margin:12px 0 2px">' + [['active', 'Active', n('active')], ['past', 'Not lately', n('past')], ['lead', 'Leads', n('lead')], ['owes', 'Owes', n('owes')], ['hot', 'Hot zones', CLIENTS.filter(function (c) { return D.hot[c.id] && c.kind !== 'archived'; }).length], ['all', 'All', CLIENTS.filter(function (c) { return c.kind !== 'archived'; }).length]]
         .map(function (k) { return '<button type="button" class="chip' + (clientKind === k[0] && !clientQ ? ' on' : '') + '" data-clientkind="' + k[0] + '">' + k[1] + ' ' + k[2] + '</button>'; }).join('') + '</div>' +
       '<div class="tp-sect"><span>Clients</span><span class="cnt" id="clientCount"></span></div><div class="glass" id="clientList"></div>' +
-      '<div class="note free">From Jobber, refreshed every 10 minutes. Price is the usual amount of the last few cleans. "Active" means a clean in the last 90 days or one coming up. Edit clients in Jobber.</div>';
+      '<div class="note free">From Jobber, refreshed every 10 minutes. Price is the usual amount of the last few cleans. "Active" means a clean in the last 90 days or one coming up. Edit clients in Jobber.</div></div>';
     drawClientList();
     $('#clientQ').addEventListener('input', function () { clientQ = this.value; drawClientList(); $$('#tab-clients .chip').forEach(function (b) { b.classList.toggle('on', !clientQ && b.dataset.clientkind === clientKind); }); });
   }
@@ -2802,6 +2855,27 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
   $('#refreshBtn').addEventListener('click', refresh);
   var savedCompact = store.get('sg-compact');
   document.body.classList.toggle('compact', savedCompact === null ? window.innerWidth < 500 : savedCompact === '1');
+  // iPhone Duo folded: iOS draws the clock pill down the right edge and may report no inset for it, so pad by hand
+  (function () {
+    var set = function () { var lo = Math.min(screen.width, screen.height), hi = Math.max(screen.width, screen.height);
+      var duo = lo === 466 && hi === 678 && innerWidth === lo && innerHeight > innerWidth;
+      document.documentElement.style.setProperty('--duo-strip', duo ? '84px' : '0px'); };
+    set(); addEventListener('resize', set);
+  })();
+  // folding and unfolding changes the width: redraw what is drawn to a measured width (the forecast chart), never while someone is typing
+  (function () {
+    var band = function () { var w = innerWidth; return w < 640 ? 0 : w < 760 ? 1 : 2; }, last = band(), lastW = innerWidth, t, waiting = false;
+    var typing = function () { var a = document.activeElement; return a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.offsetParent !== null; };
+    var check = function () {
+      var b = band(), w = innerWidth;
+      if (b === last && Math.abs(w - lastW) < 40) return;
+      if (typing()) { waiting = true; return; }
+      waiting = false; last = b; lastW = w;
+      if (PLAN && PLAN.forecast && $('#fcChart')) fcDraw();
+    };
+    addEventListener('resize', function () { clearTimeout(t); t = setTimeout(check, 250); });
+    document.addEventListener('focusout', function () { if (waiting) setTimeout(check, 50); });
+  })();
   var t0 = sess.get('sg-tab') || 'overview';
   if (t0 === 'inquiries') { view.more = 'leads'; t0 = 'more'; } else if (t0 === 'hiring' || t0 === 'links') { view.more = t0; t0 = 'more'; }
   goTab(t0);
