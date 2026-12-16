@@ -561,6 +561,11 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
       const tt = await d.page.evaluate(() => { const t = document.querySelector('#duoToast'); if (!t) return null; const r = t.getBoundingClientRect(); return [r.left, r.right]; });
       ok(tt && tt[0] > 334, 'Duo open: toasts sit in the right pane, off the fold');
     }
+    if (w === 466) {   // pop-ups open below the clock pill so their close buttons stay tappable
+      await d.page.click('#menuBtn'); await d.page.waitForTimeout(700);
+      ok(await d.page.evaluate(() => [...document.querySelectorAll('.tp-sheet button')].filter(b => { const r = b.getBoundingClientRect(); return r.width && r.top < 160 && r.right > innerWidth - 84; }).length === 0), 'Duo folded: pop-up buttons stay clear of the clock pill');
+      await d.page.keyboard.press('Escape'); await d.page.evaluate(() => { const c = document.querySelector('.tp-sheet [data-close]'); if (c) c.click(); }); await d.page.waitForTimeout(400);
+    }
     if (w === 466) {   // fold and unfold mid-task keeps the tab and what was typed
       await tabTo(d.page, 'clients'); await d.page.fill('#clientQ', 'Oka'); await d.page.setViewportSize({ width: 669, height: 951 }); await d.page.waitForTimeout(500);
       ok(await d.page.inputValue('#clientQ') === 'Oka' && await d.page.isVisible('#tab-clients'), 'Duo: unfolding keeps the open tab and the search text');

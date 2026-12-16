@@ -519,7 +519,7 @@ body.compact .hide-compact{display:none}
 /* status bar backing for phones where the page runs under it (black-translucent) */
 body::after{content:'';position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top,0px);background:var(--hd1);z-index:45;pointer-events:none}
 /* folded Duo: the clock pill covers the top ~160 points of the right edge; --duo-strip is set by script when iOS reports no inset */
-@media (orientation:portrait){ .tp-hd,.tp-hero{padding-right:max(16px,env(safe-area-inset-right,0px),var(--duo-strip,0px))} .updbar{max-width:min(520px,calc(100% - 28px - var(--duo-strip,0px)));margin-left:calc(var(--duo-strip,0px) / -2)} }
+@media (orientation:portrait){ #gate{padding-top:max(20px,var(--duo-top,0px))} .tp-hd,.tp-hero{padding-right:max(16px,env(safe-area-inset-right,0px),var(--duo-strip,0px))} .updbar{max-width:min(520px,calc(100% - 28px - var(--duo-strip,0px)));margin-left:calc(var(--duo-strip,0px) / -2)} }
 @media (orientation:landscape){ .tp-hd,.tp-hero,.tp-wrap,.toptabs{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))} }
 /* short screens: slimmer header; very short: nothing sticks at the top */
 @media (max-height:620px){ .tp-hd{padding-top:calc(6px + env(safe-area-inset-top,0px));padding-bottom:0} .tp-hero{padding-top:2px;padding-bottom:24px} .tp-hero h2{font-size:22px} .tp-hero .eyebrow{font-size:11px} }
@@ -599,6 +599,9 @@ body.gated #app,body.gated>.nav{display:none}
 .tp-sheet .tp-sx{max-height:92dvh}
 .tp-sheet .tp-sx.tall{height:94vh;height:94dvh;max-height:none;display:flex;flex-direction:column}
 .tp-sx.tall>*{flex:none} .tp-sx.tall>.chatlog{flex:1 1 auto;min-height:0;max-height:none}
+/* folded Duo: pop-ups start below the clock pill so their close buttons and titles stay tappable */
+.tp-sheet .tp-sx{max-height:min(92dvh,calc(100dvh - var(--duo-top,0px)))}
+.tp-sheet .tp-sx.tall{height:min(94dvh,calc(100dvh - var(--duo-top,0px)))}
 button.updbar{border:0;font:inherit;text-align:left;cursor:pointer}
 .pushbox{border:1px solid var(--tp-line);border-radius:14px;padding:12px 14px;background:var(--tp-card2)}
 .pushbox p{margin:0 0 10px;font-size:14px;line-height:1.45;color:var(--tp-ink2)} .pushbox .acts{margin-top:10px}
@@ -2859,7 +2862,8 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
   (function () {
     var set = function () { var lo = Math.min(screen.width, screen.height), hi = Math.max(screen.width, screen.height);
       var duo = lo === 466 && hi === 678 && innerWidth === lo && innerHeight > innerWidth;
-      document.documentElement.style.setProperty('--duo-strip', duo ? '84px' : '0px'); };
+      document.documentElement.style.setProperty('--duo-strip', duo ? '84px' : '0px');
+      document.documentElement.style.setProperty('--duo-top', duo ? '164px' : '0px'); };
     set(); addEventListener('resize', set);
   })();
   // folding and unfolding changes the width: redraw what is drawn to a measured width (the forecast chart), never while someone is typing
