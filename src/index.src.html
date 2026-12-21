@@ -493,7 +493,7 @@ body.compact .hide-compact{display:none}
 @media(max-width:700px){ .tp-who{display:none} }
 @media(max-width:400px){ .tp-row{gap:11px;padding:12px 13px} .hero .big{font-size:54px} .nav button{min-width:48px} .tp-hero h2{font-size:24px} .rowwrap>.tp-row{padding-right:98px} }
 
-@media(max-width:360px){ .hero .big{font-size:48px} .tp-hbtn.tp-icon{width:44px;height:44px} .tile .v{font-size:21px} .tp-chip{height:50px;padding:4px 8px} .tp-chip img{height:42px} .rowwrap>.tp-row{padding-right:96px} .rowwrap .tp-tile{display:none} }
+@media(max-width:360px){ .hero .big{font-size:48px} .tp-hbtn.tp-icon{width:44px;height:44px} .tile .v{font-size:21px} .tp-chip{height:50px;padding:4px 8px} .tp-chip img{height:42px} .rowwrap>.tp-row{padding-right:96px} .rowwrap .tp-tile{display:none} .tp-brand h1{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap;border:0} }
 
 /* ---- wide screens: tabs in the header, two columns ---- */
 @media(min-width:900px){
@@ -1608,12 +1608,30 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
         return Object.keys(v).filter(function (k) { return v[k] != null && v[k] !== ''; }).map(function (k) { return esc(k) + ': ' + det(v[k]); }).join(' · '); };
       var args = a.args && typeof a.args === 'object' ? a.args : {}, d = Object.keys(args).map(function (k) { return det(args[k]); }).filter(Boolean).join(' · ');
       // What will really happen comes first, in the hub's own words. A.I.V.A.'s summary is only shown under it, since it could be steered by text in the data.
-      return b(AIVA_LABELS[a.action] || a.action) + (d ? ': ' + d : '') + (a.summary ? '<br><span class="muted small">A.I.V.A. says: "' + esc(a.summary) + '"</span>' : '') +
+      // Who or what it touches is looked up from the hub's own data by id (aivaNames), never taken from A.I.V.A.
+      var nm = aivaName(p), f = args.f || args.form || {}, lead;
+      if (nm === undefined) lead = b(AIVA_LABELS[a.action] || a.action) + (d ? ': ' + d : '');
+      else if (nm === null) lead = b(AIVA_LABELS[a.action] || a.action) + ': <span class="muted">Checking which one this is…</span>' + (d ? '<br><span class="muted small">' + d + '</span>' : '');
+      else if (!nm.ok) lead = b(AIVA_LABELS[a.action] || a.action) + ': <span class="warntxt">Can\'t tell which one this is</span>' + (d ? '<br><span class="muted small">' + d + '</span>' : '');
+      else lead = (a.action === 'saveDebt' && f.remove ? b('Take this debt off the list') + ': ' + b(nm.who) : b(AIVA_LABELS[a.action] || a.action) + ': ' + b(nm.who)) + (d ? '<br><span class="muted small">' + d + '</span>' : '');
+      return lead + (a.summary ? '<br><span class="muted small">A.I.V.A. says: "' + esc(a.summary) + '"</span>' : '') +
         (aivaRisky(p) ? '<br><span class="warntxt small">Hard to undo. Approve asks twice.</span>' : '');
     }
     return esc(p.name);
   }
   var AIVA_LABELS = {};
+  /* The name a pending hub action touches: undefined = nothing to name, null = still looking it up, {who, ok} once known. */
+  function aivaName(p) {
+    if (!p || p.name !== 'hub_action' || !chatPending) return undefined;
+    if (!chatPending.names) { aivaLookup(chatPending); return null; }
+    return chatPending.names[p.id];
+  }
+  function aivaBlocked(p) { var n = aivaName(p); return n === null || (!!n && !n.ok); }
+  function aivaLookup(P) {
+    if (P.looking) return; P.looking = true;
+    call('aivaNames', [P.pending]).then(function (j) { P.names = JSON.parse(j); }, function () { P.names = {}; P.pending.forEach(function (x) { if (x.name === 'hub_action') P.names[x.id] = { who: '', ok: false }; }); })
+      .then(function () { P.looking = false; if (chatPending === P) { chatKeep(); chatRedraw(); } });
+  }
   /* Changes that are hard to undo: Approve has to be tapped twice. */
   var AIVA_RISKY = ['unlinkBank', 'pickBankAccounts', 'removeCleaner', 'saveCleaner', 'setOfficeJobber', 'saveDebt', 'removeTodo', 'removeSupply', 'putOffers'];
   function aivaRisky(p) { return !!p && p.name === 'hub_action' && AIVA_RISKY.indexOf((p.input || {}).action) >= 0; }
@@ -1626,7 +1644,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       '<div class="chips">' + ideas.map(function (q) { return '<button type="button" class="chip" data-ask="' + esc(q) + '">' + esc(q) + '</button>'; }).join('') + '</div>';
     var pend = chatPending ? chatPending.pending.map(function (p) { var r = chatPending.results[p.id];
       return '<div class="deep chg"><span class="eyebrow muted">Suggested change</span><p>' + changeText(p) + '</p>' + (r ? '<p class="muted small">' + esc(r.shown) + '</p>'
-        : '<div class="acts"><button type="button" class="tp-btn tp-sm" data-chgyes="' + esc(p.id) + '">' + ((chatPending.armed || {})[p.id] ? 'Tap again to confirm' : 'Approve') + '</button><button type="button" class="tp-btn tp-sm tp-ghost" data-chgno="' + esc(p.id) + '">Skip</button></div>') + '</div>'; }).join('') : '';
+        : '<div class="acts"><button type="button" class="tp-btn tp-sm" data-chgyes="' + esc(p.id) + '"' + (aivaBlocked(p) ? ' disabled' : '') + '>' + ((chatPending.armed || {})[p.id] ? 'Tap again to confirm' : 'Approve') + '</button><button type="button" class="tp-btn tp-sm tp-ghost" data-chgno="' + esc(p.id) + '">Skip</button></div>') + '</div>'; }).join('') : '';
     TG.sheet(TG.sheetHead('A.I.V.A.', 'The hub assistant') + '<div class="chatlog" id="chatLog" aria-live="polite">' + (chat.length ? chatBubbles() : intro) + pend +
       (chatBusy ? '<div class="cb ai wait"><span class="tp-mk tp-sm"></span><span>Looking that up…</span></div>' : '') +
       (chatErr ? '<div class="tp-err" role="alert">' + esc(chatErr) + ' <button type="button" class="linkbtn" id="chatRetry">Try again</button></div>' : '') + '</div>' +
@@ -1639,6 +1657,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     $$('#chatLog [data-ask]').forEach(function (b) { b.addEventListener('click', function () { chatSend(b.dataset.ask); }); });
     $$('#chatLog [data-chgyes]').forEach(function (b) { b.addEventListener('click', function () {
       var P = chatPending, id = b.dataset.chgyes, p = P && P.pending.filter(function (x) { return x.id === id; })[0];
+      if (!p || aivaBlocked(p)) return;   // can't tell who or what it changes: never approvable
       if (aivaRisky(p) && !(P.armed || {})[id]) { P.armed = P.armed || {}; P.armed[id] = true; b.textContent = 'Tap again to confirm'; return; }   // hard to undo: a second tap saves
       b.disabled = true; b.innerHTML = '<span class="tp-mk tp-sm tp-white"></span>'; chatDecide(b.dataset.chgyes, true); }); });
     $$('#chatLog [data-chgno]').forEach(function (b) { b.addEventListener('click', function () { chatDecide(b.dataset.chgno, false); }); });
@@ -1665,7 +1684,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       return Promise.all(views.map(function (p) { return call('aivaView', [p.input && p.input.view, p.input || {}]).then(function (t) { return t; }, function (e) { return 'That view didn\'t load: ' + ((e && e.message) || 'unknown error'); })
         .then(function (t) { return { type: 'tool_result', tool_use_id: p.id, content: String(t || '') }; }); })).then(function (vr) {
         var partial = (r.partial || []).concat(vr);
-        if (changes.length) { chatBusy = false; chatPending = { pending: changes, partial: partial, results: {}, saved: false }; chatKeep(); chatRedraw(); return; }
+        if (changes.length) { chatBusy = false; chatPending = { pending: changes, partial: partial, results: {}, saved: false }; chatKeep(); aivaLookup(chatPending); chatRedraw(); return; }
         if (views.length) { chat.push({ role: 'user', content: partial }); return chatGo(); }
         chatBusy = false; chatKeep(); chatRedraw(); });
     }).catch(function (e) { chatBusy = false; chatErr = (e && e.message) || 'The assistant didn\'t answer.'; chatRedraw(); });
@@ -1868,7 +1887,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
         return row({ tile: tile(initial(p.name), p.late ? 'tp-red' : p.noClockIn ? 'tp-amber' : 'tp-green'), title: esc(p.name),
           sub: dots([p.onTime + ' of ' + p.visits + ' on time', p.late ? '<em class="badtxt" style="font-style:normal">' + p.late + ' late, avg ' + p.avgLate + ' min</em>' : '', p.noClockIn ? '<em class="warntxt" style="font-style:normal">' + p.noClockIn + ' no clock-in</em>' : '']),
           sub2: p.worst ? 'Longest: ' + p.worst.minutes + ' min (' + esc(p.worst.client) + ', ' + fmtDate(p.worst.day) + ')' : '', right: '<span class="amt num">' + pct + '%</span>' });
-      }).join('') : empty('No past visits with assigned staff yet.')) + '</div>' +
+      }).join('') : empty('No past visits with a cleaner assigned yet.')) + '</div>' +
         '<div class="note free">First clock-in compared with the visit\'s scheduled start. Late means more than ' + (s.grace || 10) + ' minutes after. "No clock-in" means no time was logged for that person on that visit, so it can\'t be checked. That\'s often a missed clock-in, not a no-show.</div>';
     } else if (v === 'timing') {
       html += jobTiming();
@@ -2225,10 +2244,10 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
   /* The bank lines behind a number. With f.noName: tick payments and put one name on them. */
   function openBankRows(f) {
     var title = f.noName ? 'Cleaner payments with no name' : f.category || f.grp || (f.month ? monthName(f.month, true) + ': money out' : 'Bank lines');
-    TG.sheet(TG.sheetHead(esc(title)) + TP.loading('Loading…'));
+    TG.sheet(TG.sheetHead(title) + TP.loading('Loading…'));
     call('getBankRows', [f]).then(function (j) {
       var d = JSON.parse(j), o = (SPEND && SPEND.options) || { payees: [] };
-      TG.sheet(TG.sheetHead(esc(title), plural(d.n, 'bank line') + ' · ' + money(d.t, true) + (d.n > d.rows.length ? ' · showing the newest ' + d.rows.length : '')) +
+      TG.sheet(TG.sheetHead(title, plural(d.n, 'bank line') + ' · ' + money(d.t, true) + (d.n > d.rows.length ? ' · showing the newest ' + d.rows.length : '')) +
         (f.noName ? '<label class="tp-label" for="bnName">Name for the ticked payments</label><input class="tp-input" id="bnName" list="bnPayees" maxlength="80" placeholder="Cleaner\'s name"><datalist id="bnPayees">' + o.payees.map(function (p) { return '<option value="' + esc(p) + '">'; }).join('') + '</datalist>' +
           '<div class="tp-err" id="bnErr" role="alert" hidden></div><div class="acts"><button type="button" class="tp-btn" id="bnSave">Name the ticked payments</button></div>' : '') +
         '<div class="banklist">' + (d.rows.length ? list(d.rows, function (x) { return txRow(x, !!f.noName); }, { max: 30 }) : empty('Nothing here.')) + '</div><div class="acts"><button type="button" class="tp-btn tp-ghost" data-close>Done</button></div>');
@@ -2238,7 +2257,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
         call('nameBankTx', [ids, $('#bnName').value]).then(function (j2) { SPEND = JSON.parse(j2); renderMoney(); TG.toast(plural(ids.length, 'payment') + ' named'); if (SPEND.noName.n) openBankRows(f); else TG.closeSheet(); })
           .catch(function (e) { b.disabled = false; b.textContent = keep; $('#bnErr').hidden = false; $('#bnErr').textContent = (e && e.message) || 'That didn\'t save.'; });
       });
-    }).catch(function (e) { TG.sheet(TG.sheetHead(esc(title)) + empty((e && e.message) || 'That didn\'t load.') + '<div class="acts"><button type="button" class="tp-btn tp-ghost" data-close>Close</button></div>'); });
+    }).catch(function (e) { TG.sheet(TG.sheetHead(title) + empty((e && e.message) || 'That didn\'t load.') + '<div class="acts"><button type="button" class="tp-btn tp-ghost" data-close>Close</button></div>'); });
   }
   /* Sort one bank line: group, category, who it was paid to. Optionally do the same for every line like it. */
   function openBankTx(id) {
@@ -2307,7 +2326,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
   }
   function openClientPage(id) {
     var c = (CLIENTS || []).filter(function (x) { return x.id === id; })[0]; if (!c) return;
-    var head = TG.sheetHead(esc(c.name), dots([esc(c.often), c.price ? 'usually ' + money(c.price, true) : '', plural(c.visitsYear, 'clean') + ' in the last year'])) +
+    var head = TG.sheetHead(c.name, dots([esc(c.often), c.price ? 'usually ' + money(c.price, true) : '', plural(c.visitsYear, 'clean') + ' in the last year'])) +
       '<div style="margin-top:8px">' + (c.address ? '<div class="kv"><span>Address</span><b><a href="https://maps.apple.com/?q=' + encodeURIComponent(c.address) + '" target="_blank" rel="noopener">' + esc(c.address) + '</a></b></div>' : '') +
       (c.phone ? '<div class="kv"><span>Phone</span><b><a href="tel:' + esc(c.phone.replace(/[^\d+]/g, '')) + '">' + esc(c.phone) + '</a></b></div>' : '') + (c.email ? '<div class="kv"><span>Email</span><b>' + esc(c.email) + '</b></div>' : '') +
       (c.owes ? '<div class="kv"><span>Owes</span><b class="num' + (c.pastDue ? ' badtxt' : '') + '">' + money(c.owes, true) + (c.pastDue ? ' (' + money(c.pastDue, true) + ' past due)' : '') + '</b></div>' : '') + '</div>';

@@ -191,12 +191,24 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
   await s.page.screenshot({ path: path.join(shots, 'assistant-action.png') });
   await s.page.click('#chatLog [data-chgyes]'); await s.page.waitForTimeout(900);
   let ap = await s.page.evaluate(() => window.HUBCALL('getPlan').then(JSON.parse)); ok(ap.numbers.limits.Supplies === 300 && ap.numbers.cushion === 2500 && /Result: Saved\./.test(await text(s.page, '#chatLog')), 'approving a hub action saves it');
-  await s.page.fill('#chatText', 'remove that'); await s.page.click('#chatSend'); await s.page.waitForTimeout(600);
-  ok(/^Take a cleaner off the list/.test(await s.page.$eval('#chatLog .chg p b', e => e.textContent)) && /A\.I\.V\.A\. says: "Mark client feedback as read"/.test(await text(s.page, '#chatLog .chg')), 'a hub action card leads with what really happens; A.I.V.A.\'s summary only sits under it');
+  await s.page.fill('#chatText', 'remove that'); await s.page.click('#chatSend'); await s.page.waitForTimeout(900);
+  ok(/^Take a cleaner off the list/.test(await s.page.$eval('#chatLog .chg p b', e => e.textContent)) && /Can.t tell which one this is/.test(await text(s.page, '#chatLog .chg')) && await s.page.$eval('#chatLog [data-chgyes]', b => b.disabled), 'a change whose id matches nothing says so and can\'t be approved');
+  await s.page.click('#chatLog [data-chgno]'); await s.page.waitForTimeout(700);
+  await s.page.fill('#chatText', 'remove robin'); await s.page.click('#chatSend'); await s.page.waitForTimeout(900);
+  const card = await text(s.page, '#chatLog .chg'), hubLine = card.split('A.I.V.A. says')[0];
+  ok(/^Take a cleaner off the list/.test(await s.page.$eval('#chatLog .chg p b', e => e.textContent)) && /Robin/.test(hubLine) && /A\.I\.V\.A\. says: "Mark client feedback as read"/.test(card), 'a hub action card names who it changes in the hub\'s own words; A.I.V.A.\'s summary only sits under it');
   await s.page.click('#chatLog [data-chgyes]'); await s.page.waitForTimeout(500);
-  ok(!/Result: (Saved|It did not save)/.test((await text(s.page, '#chatLog')).split('remove that').pop()) && /Tap again to confirm/.test(await text(s.page, '#chatLog .chg')), 'a hard-to-undo change does nothing on the first tap');
+  ok(!/Result: (Saved|It did not save)/.test((await text(s.page, '#chatLog')).split('remove robin').pop()) && /Tap again to confirm/.test(await text(s.page, '#chatLog .chg')), 'a hard-to-undo change does nothing on the first tap');
   await s.page.click('#chatLog [data-chgyes]'); await s.page.waitForTimeout(900);
-  ok(/Result: (Saved|It did not save)/.test((await text(s.page, '#chatLog')).split('remove that').pop()), 'the second tap runs it');
+  ok(/Result: Saved/.test((await text(s.page, '#chatLog')).split('remove robin').pop()), 'the second tap runs it');
+  // a cleaner taken off the list can be added back with the same email; an active duplicate is still refused
+  const teamOf = () => s.page.evaluate(() => window.HUBCALL('getHubData').then(j => JSON.parse(j).team.cleaners.map(c => c.name)));
+  ok(!(await teamOf()).includes('Robin'), 'the removed cleaner is off the team list');
+  const back = await s.page.evaluate(() => window.HUBCALL('saveCleaner', [{ name: 'Robin', email: 'ROBIN@example.com' }]).then(() => 'ok', e => e.message));
+  const names = await teamOf();
+  ok(back === 'ok' && names.filter(n => n === 'Robin').length === 1, 'adding a removed cleaner again brings them back, listed once');
+  const dup = await s.page.evaluate(() => window.HUBCALL('saveCleaner', [{ name: 'Jamie Two', email: 'jamie@example.com' }]).then(() => 'ok', e => e.message));
+  ok(/already on the hub.s list/.test(dup), 'an active cleaner\'s email is still refused');
   const rc = (n, a) => s.page.evaluate(([n2, a2]) => window.HUBCALL('runAssistantChange', [n2, a2]).then(x => x, e => ({ err: e.message })), [n, a]);
   let ra = await rc('hub_action', { action: 'logOutreach', args: {} }); ok(/isn.t available/.test(ra.err), 'marking a client as texted is not something A.I.V.A. can do');
   ra = await rc('hub_action', { action: 'patchPlan', args: { f: { payRate: '30' } } }); ap = await s.page.evaluate(() => window.HUBCALL('getPlan').then(JSON.parse));
@@ -575,6 +587,21 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
     }
     ok(!d.errs.length, `Duo ${label}: no page errors ` + d.errs.join(' | ')); await d.ctx.close();
   }
+
+  // pop-up titles are escaped once: names show exactly as typed, and markup in a name stays text
+  { const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } }); const page = await ctx.newPage();
+    await page.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
+    await page.addInitScript(() => { window.FAKE_ROLE = 'owner'; window.FAKE_ODD_CLIENTS = true; }); await page.addInitScript({ path: path.join(__dirname, 'fake.js') });
+    await page.goto('http://localhost:8765/'); await page.waitForTimeout(900);
+    await page.evaluate(() => document.querySelector('#nav [data-tab="clients"]').click()); await page.waitForTimeout(700);
+    await page.fill('#clientQ', 'co'); await page.waitForTimeout(200);
+    await page.click('#clientList [data-clientid="co1"]'); await page.waitForTimeout(500);
+    ok(await page.$eval('#sheet h3', h => h.textContent) === "O'Example & Co", 'a client named O\'Example & Co shows exactly that in the pop-up title');
+    await page.keyboard.press('Escape'); await page.evaluate(() => { const c = document.querySelector('#sheet [data-close]'); if (c) c.click(); }); await page.waitForTimeout(400);
+    await page.click('#clientList [data-clientid="co2"]'); await page.waitForTimeout(500);
+    const h = await page.$eval('#sheet h3', h => ({ t: h.textContent, img: !!h.querySelector('img') })); const xss = await page.evaluate(() => window.XSS);
+    ok(h.t === '<img src=x onerror="window.XSS=1">Imgname Co' && !h.img && xss === undefined, 'markup in a client name shows as text');
+    await ctx.close(); }
 
   console.log(`${checks} checks, ${problems} problems`);
   await browser.close(); server.close(); process.exit(problems ? 1 : 0);

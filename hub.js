@@ -7,7 +7,7 @@
     url: 'https://gshpvmuwjpgzmxjqiewp.supabase.co',
     key: 'sb_publishable_fVMD-KLmh2KqUX6t446dCQ_-SAspNaR',
     tz: 'America/New_York',
-    version: '2026.12.16.2',
+    version: '2026.12.20.1',
     graceMin: 10,
     answerBy: 'Thursday at 6 PM',   // when the office would like job offers answered by
     showArrivals: true,  // first clock-in against the visit's start time. Information for the office, not a score sent to anyone.
@@ -854,6 +854,39 @@
       if (view === 'client') { if (!a.id) throw new Error('Which client? Give its id.'); return CLIENT.getClient(String(a.id)).then(function (j) { return j.length > 15000 ? j.slice(0, 15000) : j; }); }
       if (view === 'todo_notes') { if (!a.id) throw new Error('Which to-do? Give its id.'); return TODO.getTodoNotes(String(a.id)); }
     },
+    /* Who or what each suggested change touches, read from the hub's own data (never from A.I.V.A.'s words).
+       Returns { <change id>: { who: 'plain text', ok: true|false } }; ok false means the id matched nothing. */
+    aivaNames: function (pending) {
+      var out = {}, jobs = [], one = function (q) { return q.then(function (r) { return (r && r.data && r.data[0]) || null; }, function () { return null; }); };
+      var day = function (d) { return d ? shortDay(String(d).slice(0, 10)) : ''; };
+      (pending || []).forEach(function (p) {
+        if (!p || p.name !== 'hub_action') return;
+        var a = (p.input && p.input.args) || {}, f = a.f || a.form || {}, act = p.input.action, put = function (who, okv) { out[p.id] = { who: who, ok: okv !== false && !!who }; };
+        var person = function (id, then) { jobs.push(one(sb.from('people').select('id,name,role,active').eq('id', String(id)).limit(1)).then(function (x) { put(x ? then(x) : '', !!x); })); };
+        if (act === 'removeCleaner' || (act === 'saveCleaner' && f.id)) person(act === 'removeCleaner' ? a.id : f.id, function (x) { return x.name; });
+        else if (act === 'setOfficeJobber' || act === 'saveDays' || act === 'addUnavailable') person(a.personId, function (x) { return x.name; });
+        else if (act === 'okConflict') jobs.push(Promise.all([one(sb.from('people').select('id,name').eq('id', String(a.personId)).limit(1)), one(sb.from('jobber_visits').select('id,client_name,start_at').eq('id', String(a.visitId)).limit(1))])
+          .then(function (r) { put(r[0] && r[1] ? r[0].name + ' at ' + (r[1].client_name || 'a visit') + ', ' + day(r[1].start_at) : '', !!(r[0] && r[1])); }));
+        else if (act === 'removeUnavailable') jobs.push(one(sb.from('unavailable').select('id,person_id,from_date,to_date').eq('id', String(a.id)).limit(1)).then(function (u) {
+          if (!u) return put('', false); return one(sb.from('people').select('id,name').eq('id', String(u.person_id)).limit(1)).then(function (x) { put(x ? x.name + ', ' + day(u.from_date) + (u.to_date !== u.from_date ? ' to ' + day(u.to_date) : '') : '', !!x); }); }));
+        else if (act === 'saveDebt' && f.id) jobs.push(one(sb.from('debts').select('id,lender').eq('id', String(f.id)).limit(1)).then(function (x) { put(x ? x.lender : '', !!x); }));
+        else if ((act === 'saveTodo' && f.id) || ['setTodoDone', 'removeTodo', 'addTodoNote', 'deleteTodoNote'].indexOf(act) >= 0) {
+          var tid = act === 'saveTodo' ? f.id : a.id;
+          jobs.push(one(sb.from('todos').select('id,title').eq('id', String(tid)).limit(1)).then(function (t) {
+            if (!t || act !== 'deleteTodoNote') return put(t ? t.title : '', !!t);
+            return one(sb.from('todo_notes').select('id,todo_id,body').eq('id', String(a.noteId)).limit(1)).then(function (n) { var good = n && String(n.todo_id) === String(t.id); put(good ? t.title + ': "' + String(n.body || '').slice(0, 60) + '"' : '', !!good); }); }));
+        }
+        else if ((act === 'saveSupply' && f.id) || ['setSupplyCell', 'setSupplyOrder', 'removeSupply'].indexOf(act) >= 0)
+          jobs.push(one(sb.from('supplies').select('id,item,location').eq('id', String(act === 'saveSupply' ? f.id : a.id)).limit(1)).then(function (x) { put(x ? x.item + ' (' + x.location + ')' : '', !!x); }));
+        else if (act === 'addHot') jobs.push(one(sb.from('jobber_clients').select('id,name').eq('id', String(a.clientId)).limit(1)).then(function (x) { put(x ? x.name : '', !!x); }));
+        else if (act === 'removeHot') jobs.push(one(sb.from('client_hot').select('id,client_name,note').eq('id', String(a.id)).limit(1)).then(function (x) { put(x ? (x.client_name || 'a client') + ': "' + String(x.note || '').slice(0, 60) + '"' : '', !!x); }));
+        else if (act === 'removeForecastItem' || act === 'markForecastPaid') jobs.push(loadPlan().then(function (pl) {
+          var items = act === 'removeForecastItem' ? (pl.numbers.items || []) : ((pl.forecast && pl.forecast.items) || []);
+          var x = items.filter(function (i) { return act === 'removeForecastItem' ? String(i.id) === String(a.id) : i.key === a.key; })[0];
+          put(x ? x.name + (x.d ? ', ' + day(x.d) : '') : '', !!x); }, function () { put('', false); }));
+      });
+      return Promise.all(jobs).then(function () { return JSON.stringify(out); });
+    },
     askAssistant: function (messages) { return server('assistant', { messages: messages }, 'The assistant didn\'t answer. Check your connection and try again.').then(JSON.stringify); },
     runAssistantChange: function (name, a) {
       a = a || {}; var ok = function () { return '{"ok":true}'; };
@@ -958,7 +991,14 @@
       f = f || {}; var row = { name: clean(f.name, 80), email: clean(f.email, 200).toLowerCase(), phone: clean(f.phone, 40) || null, jobber_name: clean(f.jobberName, 120) || null };
       if (!row.name) throw new Error('Type the cleaner\'s name.');
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(row.email)) throw new Error('Type the email they\'ll sign in with.');
-      var go = f.id ? sb.from('people').update(row).eq('id', String(f.id)).eq('role', 'cleaner').select('id') : sb.from('people').insert(Object.assign({ role: 'cleaner' }, row)).select('id');
+      var go = f.id ? sb.from('people').update(row).eq('id', String(f.id)).eq('role', 'cleaner').select('id')
+        // a cleaner who was taken off the list keeps their row (email is unique), so adding them again brings that row back
+        : sb.from('people').select('id').eq('role', 'cleaner').eq('active', false).eq('email', row.email).limit(1).then(function (r) {
+            if (r.error) throw r.error;
+            var old = (r.data || [])[0];
+            return old ? sb.from('people').update(Object.assign({ active: true }, row)).eq('id', String(old.id)).eq('role', 'cleaner').select('id')
+              : sb.from('people').insert(Object.assign({ role: 'cleaner' }, row)).select('id');
+          });
       return go.then(function (r) { saved(r, 'That cleaner isn\'t on the list any more.', 'That email is already on the hub\'s list. If this is someone on the office team who also cleans, close this and use "Office team who clean" instead.'); }).then(fresh);
     },
     /* Someone on the office team who also cleans: set the name Jobber uses for them, so their visits are counted. Blank takes them off. */
