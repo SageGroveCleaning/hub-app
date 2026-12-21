@@ -21,12 +21,13 @@ window.HUBFAKE = (function () {
     inv(2030, 'paid', 'Client 3', 'c7', 200, 40, -60)];
   for (var k = 2101; k <= 2105; k++) invoices.push(inv(k, 'paid', 'x', 'c9', 200, 0, -1));
   var visits = [], entries = [], v = 0;
+  var invDay = (new Date(now - DAY)).getDay() === 0 ? -2 : -1;   // the clean invoice 2111 is for: the last day with visits (none on Sundays)
   var addVisit = function (days, hour, client, crew, done, clocked, lateMin) {
     var id = 'v' + (++v), te = [];
     if (clocked) crew.forEach(function (name, ix) { var eid = 't' + id + ix; te.push(eid); var s = new Date(new Date(at(days, hour)).getTime() + (lateMin || 0) * 60000);
       entries.push({ id: eid, start_at: s.toISOString(), end_at: done ? new Date(s.getTime() + 2.5 * H).toISOString() : null, seconds: done ? 9000 : 0, approved: days < -2, ticking: !done, user_name: name, job_number: 300 + v }); });
     visits.push({ id: id, title: '', start_at: at(days, hour), end_at: new Date(new Date(at(days, hour)).getTime() + 2.5 * H).toISOString(), all_day: false, is_complete: !!done, client_name: client, job_number: 300 + v, job_title: 'Recurring clean', job_web_uri: 'https://secure.getjobber.com/work_orders/' + (300 + v), assigned_names: crew, time_entry_ids: te,
-      client_id: { 'The Okafor Family': 'c4', 'Maple Street Dental': 'c5', 'Birch Hill Realty': 'c3' }[client], price: 150, street: '12 Sample Rd', city: 'Nashua', invoice_id: client === 'The Okafor Family' && days === -1 ? 'i2111' : null, invoice_number: client === 'The Okafor Family' && days === -1 ? '2111' : null });
+      client_id: { 'The Okafor Family': 'c4', 'Maple Street Dental': 'c5', 'Birch Hill Realty': 'c3' }[client], price: 150, street: '12 Sample Rd', city: 'Nashua', invoice_id: client === 'The Okafor Family' && days === invDay ? 'i2111' : null, invoice_number: client === 'The Okafor Family' && days === invDay ? '2111' : null });
   };
   var lateDay = (new Date(now - 2 * DAY)).getDay() === 0 ? -4 : -2;   // the one late arrival, never on a Sunday (no visits then)
   for (var d = -9; d <= 13; d++) { if (((new Date(now + d * DAY)).getDay()) === 0) continue;
@@ -76,7 +77,7 @@ window.HUBFAKE = (function () {
   };
   var myId = function () { return role === 'owner' ? 'a' : role === 'bookkeeper' ? 'b' : role === 'manager' ? 'c' : role === 'cleaner' ? 'd' : null; };
   var seq = 0, deny = { message: 'new row violates row-level security policy', code: '42501' };
-  var money = function () { return role === 'owner' || role === 'bookkeeper'; };
+  var money = function () { return role === 'owner' || role === 'bookkeeper' || role === 'manager'; };
   var staff = function () { return role === 'owner' || role === 'bookkeeper' || role === 'manager'; };
   function Q(rows) { this.rows = rows.slice(); }
   var cmp = function (a, b) { var x = isNaN(Date.parse(a)) || typeof a === 'number' ? a : Date.parse(a), y = isNaN(Date.parse(b)) || typeof b === 'number' ? b : Date.parse(b); return x < y ? -1 : x > y ? 1 : 0; };

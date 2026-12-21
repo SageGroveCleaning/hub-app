@@ -7,7 +7,7 @@
     url: 'https://gshpvmuwjpgzmxjqiewp.supabase.co',
     key: 'sb_publishable_fVMD-KLmh2KqUX6t446dCQ_-SAspNaR',
     tz: 'America/New_York',
-    version: '2026.12.20.1',
+    version: '2026.12.21.1',
     graceMin: 10,
     answerBy: 'Thursday at 6 PM',   // when the office would like job offers answered by
     showArrivals: true,  // first clock-in against the visit's start time. Information for the office, not a score sent to anyone.
@@ -181,6 +181,9 @@
       buckets: [0, 1, 2, 3, 4].map(function (i) { return tot(function (c) { return c.buckets[i]; }); }) };
   }
 
+  /* Owner, bookkeeper and manager see the books: bank spending, pay, debts, the plan. Cleaners don't. */
+  function seesMoney(r) { return r === 'owner' || r === 'bookkeeper' || r === 'manager'; }
+
   /* ---------- one read of everything the page shows ---------- */
   function ask(q, what) { return q.then(function (r) { if (r.error) throw new Error((what || 'The hub') + ' didn\'t load: ' + r.error.message); return r.data || []; }); }
   function buildData() {
@@ -227,7 +230,7 @@
         clientIds.length ? ask(sb.from('jobber_clients').select('id,name,email,phone,web_uri').in('id', clientIds), 'Clients') : [],
         open.concat(paidBal).length ? ask(sb.from('jobber_visits').select('invoice_id,start_at,assigned_names').in('invoice_id', open.concat(paidBal).map(function (i) { return i.id; }).slice(0, 200)).order('start_at').limit(1000), 'Visits') : [],
         jobNums.length ? ask(sb.from('jobber_jobs').select('job_number,title,client_name').in('job_number', jobNums).limit(300), 'Jobs') : [],
-        me.role === 'owner' || me.role === 'bookkeeper' ? sb.from('money_watch').select('at,data').limit(1).then(function (q) { return q.data || []; }, function () { return []; }) : [],
+        seesMoney(me.role) ? sb.from('money_watch').select('at,data').limit(1).then(function (q) { return q.data || []; }, function () { return []; }) : [],
       ]).then(function (x) {
         var jobInfo = {}; x[3].forEach(function (j) { jobInfo[j.job_number] = { client: j.client_name || '', title: j.title || '' }; });
         var served = {}; x[2].forEach(function (v) { (served[v.invoice_id] = served[v.invoice_id] || []).push(v); });
@@ -235,7 +238,7 @@
         var recent = recentRows.map(function (p) { var i = invInfo[p.invoice_id] || {}, refund = p.adjustment_type === 'REFUND';
           return { date: p.entry_date, amount: (refund ? -1 : 1) * num(p.amount), refund: refund, method: method(p.record_type), jp: viaJobber(p.record_type),
             client: p.client_name || '', invoice: p.invoice_number || '', what: i.subject || i.job_title || '', url: i.web_uri || '' }; }).slice(0, 40);
-        var money = me.role === 'owner' || me.role === 'bookkeeper' || me.role === 'manager';
+        var money = seesMoney(me.role);
         var bank = money ? bankSection(recent, pay, now) : null;
         var last30 = pay.filter(function (p) { return time(p.entry_date) >= now.getTime() - 30 * DAY; }).reduce(function (s, p) { return s + (p.adjustment_type === 'REFUND' ? -1 : 1) * num(p.amount); }, 0);
         var mlist = months.map(function (m) { return { m: m.month, t: round(m.total) }; }), nM = mlist.length;
@@ -252,7 +255,7 @@
         var keeper = team.filter(function (p) { return p.role === 'bookkeeper'; })[0];
         var D = {
           updated: newest || now.toISOString(), built: CFG.version, version: CFG.version, url: '', lastSync: lastSync,
-          me: { name: me.name, role: me.role, bookkeeper: me.role === 'bookkeeper', owner: me.role === 'owner', bookkeeperName: keeper ? keeper.name : '' },
+          me: { name: me.name, role: me.role, money: seesMoney(me.role), bookkeeper: me.role === 'bookkeeper', owner: me.role === 'owner', bookkeeperName: keeper ? keeper.name : '' },
           cash: money ? { thisMonth: nM ? mlist[nM - 1].t : 0, lastMonth: nM > 1 ? mlist[nM - 2].t : 0, last30: round(last30), months: mlist, recent: recent, bank: bank } : { hidden: true, months: [], recent: [], bank: null },
           owed: { pastDue: Object.assign(grp(pastDue, 'balance'), { list: pastDue.map(invItem).sort(function (a, b) { return b.daysLate - a.daysLate; }) }),
             awaiting: Object.assign(grp(awaiting, 'balance'), { list: awaiting.map(invItem) }),
@@ -405,9 +408,9 @@
     var asked = all.filter(function (x) { return x.byMe && !x.mine && !old(x); }).sort(byRank), weekly = mine.filter(function (x) { return x.cadence === 'weekly'; });
     var out = { week: period('weekly', now), items: mine, asked: asked, done: mine.filter(function (x) { return x.done; }).length, total: mine.length, lastWeekDone: weekly.filter(function (x) { return x.lastDone; }).length, weekly: weekly.length,
       team: team.filter(function (p) { return p.role !== 'cleaner'; }).map(function (p) { return { id: p.id, name: p.name }; }), meId: me.id };
-    // Plan progress per person, for the owner and the bookkeeper (the database only hands them everyone's seeded items).
+    // Plan progress per person, for the office team (the database only hands them everyone's seeded items).
     var plan = null;
-    if (me.role === 'owner' || me.role === 'bookkeeper') {
+    if (seesMoney(me.role)) {
       plan = ['owner', 'manager', 'bookkeeper'].map(function (role) {
         var items = all.filter(function (x) { return x.owner === role && x.key === 'plan'; }), who = team.filter(function (p) { return p.role === role; })[0], ph = {};
         items.forEach(function (x) { var k = x.phase == null ? 'Habits' : 'Phase ' + x.phase, g = ph[k] = ph[k] || { label: k, done: 0, total: 0 }; g.total++; if (x.done) g.done++; });
@@ -423,7 +426,7 @@
     ['drafts', 'Draft invoices waiting'], ['unbilled', 'Finished work not invoiced'], ['inquiry', 'New requests'], ['supplies', 'Supplies to order'], ['sync', 'Jobber copy stopped'], ['hours_week', 'Last week\'s hours (Mondays)'],
     ['limits', 'Spending limits (80% and over)', 0, 1], ['cash_low', 'Checking running low', 0, 1], ['money_week', 'Monday money check', 0, 1],
     ['clash', 'Schedule clashes', 1], ['offers', 'Job offers declined or with a conflict', 1], ['checkin', '30-day check-ins due', 1]];   // a 1 third marks kinds that show in the bell only, not as phone notifications yet; a 1 fourth marks money kinds, for the owner and the bookkeeper
-  function kindsFor(role) { return NOTICE_KINDS.filter(function (k) { return !k[3] || role === 'owner' || role === 'bookkeeper'; }); }
+  function kindsFor(role) { return NOTICE_KINDS.filter(function (k) { return !k[3] || seesMoney(role); }); }
   function noticesSection(D, todos, notes, me, team, now) {
     var names = {}, byId = {}, N = [], today = ymd(now), usd2 = function (n) { return '$' + num(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
     team.forEach(function (p) { names[p.id] = p.name; }); todos.forEach(function (t) { byId[t.id] = t; });
@@ -446,7 +449,7 @@
     if (hw && hw.people.length && parts(now, { weekday: 'short' }).weekday === 'Mon')
       add('hours_week', 'hours:' + hw.from, 'Last week\'s hours: ' + hw.total.toFixed(2), shortDay(hw.from) + ' to ' + shortDay(hw.to) + '. ' + hw.people.map(function (p) { return p.name.split(' ')[0] + ' ' + p.hours.toFixed(2); }).join(', ') + '.' + (hw.unapproved ? ' ' + hw.unapproved + (hw.unapproved === 1 ? ' entry' : ' entries') + ' not approved.' : ''), { tab: 'schedule', seg: 'hours' });
     var W = D.watch, wfresh = W && now.getTime() - time(W.at) < 3 * DAY, m0 = function (n) { return (n < 0 ? '-$' : '$') + Math.round(Math.abs(num(n))).toLocaleString('en-US'); };
-    if (wfresh && (me.role === 'owner' || me.role === 'bookkeeper')) {
+    if (wfresh && seesMoney(me.role)) {
       if (W.known && W.dip && W.dip.d <= ymd(addDays(now, 14))) add('cash_low', 'cashlow:' + W.dip.d, 'Checking may drop below ' + m0(W.cushion), 'Around ' + shortDay(W.dip.d) + ', to about ' + m0(W.dip.amount) + '. See what would help on Money, Plan.', { tab: 'money', seg: 'plan' });
       if (W.covered && W.month === today.slice(0, 7)) (W.limits || []).filter(function (l) { return l.status === 'over' || l.status === 'near'; }).forEach(function (l) {
         add('limits', 'limit:' + l.key + ':' + W.month + (l.status === 'over' ? ':100' : ':80'), l.name + (l.status === 'over' ? ' is over this month\'s limit' : ' is at ' + Math.floor(l.spent / l.limit * 100) + '% of this month\'s limit'),
@@ -838,7 +841,7 @@
     getAivaActions: function () { var o = {}; Object.keys(AIVA_ACTIONS).forEach(function (k) { o[k] = AIVA_ACTIONS[k][0]; }); return JSON.stringify(o); },
     /* A page the assistant reads as this person sees it. Runs without asking: it changes nothing. */
     aivaView: function (view, a) {
-      a = a || {}; var money = ME && (ME.role === 'owner' || ME.role === 'bookkeeper');
+      a = a || {}; var money = !!ME && seesMoney(ME.role);
       if (AIVA_VIEWS.indexOf(view) < 0) throw new Error('No such view.');
       if (['plan', 'spending', 'bank_link'].indexOf(view) >= 0 && !money) return Promise.resolve('Not available from this sign-in.');
       if (view === 'plan') return loadPlan().then(function (p) { saveWatch(p); var F = Object.assign({}, p.forecast), cut = F.today ? dPlus(F.today, 45) : '';
@@ -901,7 +904,7 @@
       if (name === 'name_cleaner_payments') return SPEND.nameBankTx(a.ids, a.name).then(ok);
       if (name === 'hub_action') {
         var c = AIVA_ACTIONS[a.action]; if (!c) throw new Error('That kind of change isn\'t available.');
-        if (c[2] && !(ME && (ME.role === 'owner' || ME.role === 'bookkeeper'))) throw new Error('That change is for the owner and the bookkeeper.');
+        if (c[2] && !(ME && seesMoney(ME.role))) throw new Error('That change is for the office team.');
         var got = a.args && typeof a.args === 'object' ? a.args : {}, args = Array.isArray(a.args) ? a.args : c[1].map(function (k) { return got[k]; });
         if (a.action === 'saveTodo' && args[0]) args[0] = Object.assign({}, args[0], { people: who(args[0].people || args[0].for || []) });
         var doer = SUPPLY[a.action] || TODO[a.action] || SPEND[a.action] || NOTICE[a.action] || PUSH[a.action] || TEAMFN[a.action] || BANKLINK[a.action] || PLANFN[a.action] || OUTFN[a.action] || HOTFN[a.action];

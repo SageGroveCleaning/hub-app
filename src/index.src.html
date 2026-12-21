@@ -903,9 +903,9 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
     var mineOpen = e.mine.filter(function (x) { return x.status === 'Needs entry'; }).length;
     return '<div class="glass cta">' + row({ tile: tile('plus'), title: 'Add an expense', sub: (me.bookkeeperName ? 'It goes to ' + esc(me.bookkeeperName) + ' to enter in Jobber.' : 'It goes on the list to enter in Jobber.') + (mineOpen ? ' ' + mineOpen + ' of yours waiting.' : ''), attrs: 'data-addexp' }) + '</div>';
   }
-  /* Home: the money limits at a glance, for the owner and the bookkeeper. */
+  /* Home: the money limits at a glance, for the office team. */
   function limitsCard() {
-    if (!(D.me.owner || D.me.bookkeeper)) return '';
+    if (!D.me.money) return '';
     var W = D.watch, m0 = function (n) { return (n < 0 ? '-' : '') + money(Math.abs(n)); };
     if (!W) return '<div class="glass cta tp-rise lim-home" style="--i:1">' + row({ tile: tile('wallet'), title: 'Spending limits', sub: 'Open Money, Plan to see what\'s safe to take and set monthly limits.', attrs: 'data-go="money" data-seg-go="plan"' }) + '</div>';
     var bad = (W.limits || []).filter(function (l) { return W.covered && (l.status === 'over' || l.status === 'near'); });
@@ -924,7 +924,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
         '<div class="spark" aria-hidden="true">' + spark.map(function (m, i) { return '<i class="' + (i === spark.length - 1 ? 'now' : '') + '" style="height:' + Math.max(6, Math.round(m.t / smax * 100)) + '%"></i>'; }).join('') + '</div>' +
         '<div class="sparkcap"><span>' + esc(monthName(spark[0].m)) + '</span><span>Last 6 months</span><span>' + esc(monthName(spark[spark.length - 1].m)) + '</span></div>';
     };
-    if (c.bank && D.me.owner) {
+    if (c.bank && (D.me.owner || D.me.role === 'manager')) {
       hero = '<button type="button" class="hero tp-rise" data-go="money" data-seg-go="history"><span class="shine"></span>' + LEAFART +
         bankHeroInner(c.bank) + cashSpark(c, true) + '</button>';
     } else if (c.months.length >= 2) {
@@ -1638,7 +1638,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
   function openAssistant() {
     if (!Object.keys(AIVA_LABELS).length) call('getAivaActions').then(function (j) { AIVA_LABELS = JSON.parse(j); }).catch(function () {});
     if ($('#chatText')) chatDraft = $('#chatText').value;
-    var moneyRole = D.me.owner || D.me.bookkeeper;
+    var moneyRole = D.me.money;
     var ideas = ['What needs my attention today?', 'Who owes the most, and for how long?', 'What\'s on the schedule tomorrow?', moneyRole ? 'Where did the money go this month?' : 'Which supplies need ordering?'];
     var intro = '<p class="muted small" style="margin:0 0 10px">Ask about clients, visits, invoices, supplies or to-dos' + (moneyRole ? ', or spending' : '') + '. It reads what you can read in the hub and can make any change the hub\'s own screens can: to-dos, supplies, the team, limits, the forecast, pay rates, debts and more. It can\'t change Jobber or contact anyone. Every change waits for your OK.</p>' +
       '<div class="chips">' + ideas.map(function (q) { return '<button type="button" class="chip" data-ask="' + esc(q) + '">' + esc(q) + '</button>'; }).join('') + '</div>';
@@ -2014,7 +2014,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       return row({ tile: tile('check', 'tp-green'), title: esc(g.name), sub: /capital/i.test(g.name) ? 'An advance, paid back out of Jobber payouts' : '', right: amt(g.t) }); }, { max: 8 }) + '</div>';
     if (b.bills.length) html += sect('Recurring bills', '', String(b.bills.length)) + '<div class="glass">' + list(b.bills, function (x) {
       return row({ tile: tile('calendar', 'tp-plain'), title: esc(x.name), sub: esc(dots(['last ' + (/^\d{4}-/.test(x.last) ? fmtDate(x.last) : x.last), money(x.amount, true)])), sub2: esc(x.note), right: '<span class="rt">' + amt(x.ytd) + '<span class="mini">this year</span></span>' }); }, { max: 6 }) + '</div>';
-    return html + '<div class="note free">These numbers come from the bank file, sorted by the rules in the Expense Rules tab. ' + (b.shared ? 'In the hub, only ' : 'Only ') + esc(D.me.owner ? 'you and ' + (D.me.bookkeeperName || 'the bookkeeper') : 'you and the owner') + ' see this.</div>';
+    return html + '<div class="note free">These numbers come from the bank file, sorted by the rules in the Expense Rules tab. ' + (b.shared ? 'In the hub, only ' : 'Only ') + 'the owner, the bookkeeper and the manager see this.</div>';
   }
   function openBankGroup(name) {
     var b = D.books, g = b.moneyOut.filter(function (x) { return x.name === name; })[0]; if (!g) return;
@@ -2173,11 +2173,11 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       (c.hidden ? '' : stat('Cash in, ' + m0, money(c.thisMonth), money(c.lastMonth) + ' in ' + esc(m1))) +
       stat('Not billed yet', money(u.drafts.t + u.jobs.t), plural(u.drafts.n, 'draft') + ', ' + plural(u.jobs.n, 'job')) +
       '</div>';
-    // The checking forecast sits right under the numbers at the top, for the owner and the bookkeeper, whatever tab is open.
+    // The checking forecast sits right under the numbers at the top, for the office team, whatever tab is open.
     if (PLAN && Date.now() - PLAN_AT > 10 * 60000) loadPlanPage();   // older than 10 minutes: rework it in the background, keep showing this one
-    var fcTop = me.owner || me.bookkeeper ? (PLAN ? fcView(PLAN) : (planErr ? '<div class="glass">' + empty(planErr, '<div><button type="button" class="tp-btn" data-planretry>Try again</button></div>') + '</div>' : (loadPlanPage(), '<div class="glass">' + TP.loading('Working out the checking forecast…') + '</div>'))) : '';
+    var fcTop = me.money ? (PLAN ? fcView(PLAN) : (planErr ? '<div class="glass">' + empty(planErr, '<div><button type="button" class="tp-btn" data-planretry>Try again</button></div>') + '</div>' : (loadPlanPage(), '<div class="glass">' + TP.loading('Working out the checking forecast…') + '</div>'))) : '';
     var mTop = hero + stats + fcTop;
-    var html = TG.seg('money', (c.hidden ? [] : [['history', c.bank ? 'Bank' : 'History']]).concat([['todo', 'To bill'], ['owed', 'Who owes']]).concat(me.owner || me.bookkeeper ? [['spending', 'Spending', SPEND ? SPEND.toSortCount : 0], ['plan', 'Plan']] : []), v);
+    var html = TG.seg('money', (c.hidden ? [] : [['history', c.bank ? 'Bank' : 'History']]).concat([['todo', 'To bill'], ['owed', 'Who owes']]).concat(me.money ? [['spending', 'Spending', SPEND ? SPEND.toSortCount : 0], ['plan', 'Plan']] : []), v);
 
     if (v === 'todo') {
       var todos = [];
@@ -2192,9 +2192,9 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       html += sect('To bill', '', count ? plural(count, 'item') : '') + '<div class="glass">' + links + (todos.length ? todos.map(fold).join('') : (links ? '' : empty('Nothing needs attention right now.'))) + '</div>';
     } else if (v === 'owed') {
       html += owedView();
-    } else if (v === 'spending' && (me.owner || me.bookkeeper)) {
+    } else if (v === 'spending' && (me.money)) {
       html += spendingView();
-    } else if (v === 'plan' && (me.owner || me.bookkeeper)) {
+    } else if (v === 'plan' && (me.money)) {
       html += planView();
     } else if (v === 'expenses') {
       html += expensesView();
@@ -2219,7 +2219,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
   }
   function spendingView() {
     if (!SPEND) { if (!spendErr) loadSpend(); return '<div class="glass">' + (spendErr ? empty(spendErr, '<div><button type="button" class="tp-btn" data-spendretry>Try again</button></div>') : TP.loading('Adding up the bank…')) + '</div>'; }
-    var s = SPEND; if (s.empty) return '<div class="glass">' + empty('No bank data yet.', D.me.owner || D.me.bookkeeper ? '<div><button type="button" class="tp-btn" data-bankload>Load a bank file</button></div>' : '') + '</div>';
+    var s = SPEND; if (s.empty) return '<div class="glass">' + empty('No bank data yet.', D.me.money ? '<div><button type="button" class="tp-btn" data-bankload>Load a bank file</button></div>' : '') + '</div>';
     var y = s.ytd, T = { good: ['check', 'tp-green'], warn: ['warn', 'tp-amber'], bad: ['warn', 'tp-red'], info: ['dollar', 'tp-plain'] };
     var html = sect('What stands out', '<button type="button" data-banklink>Bank link</button>', 'Bank data through ' + esc(fmtDate(s.through))) + '<div class="glass">' +
       s.insights.map(function (i) { var t = T[i.tone] || T.info; return row({ tile: tile(t[0], t[1]), title: esc(i.title), below: esc(i.text), attrs: i.category ? bankAttr({ dir: 'out', grp: i.grp, category: i.category, month: s.month }) : '' }); }).join('') + '</div>';
@@ -2239,7 +2239,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
         sub2: r.up ? '<em class="badtxt" style="font-style:normal">up ' + money(r.up, true) + ' on the latest charge</em>' : r.paid ? 'Paid this month' : r.late ? 'Not seen yet this month' : 'Still to come this month', right: amt(r.usual) }); }, { max: 8 }) +
       '<div class="note" style="border-top:1px solid var(--tp-line)">A regular bill is the same payee in at least three of the last four months. The amount is the usual one.</div>'));
     html += sect('More') + '<div class="glass">' + sp.join('') + '</div>';
-    return html + '<div class="note free">Only the owner and the bookkeeper can open Spending. Tap any line to see the bank entries behind it, and tap an entry to sort it.</div>';
+    return html + '<div class="note free">Only the owner, the bookkeeper and the manager can open Spending. Tap any line to see the bank entries behind it, and tap an entry to sort it.</div>';
   }
   /* The bank lines behind a number. With f.noName: tick payments and put one name on them. */
   function openBankRows(f) {
@@ -2864,7 +2864,7 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
   function start() {
     $('#loading').innerHTML = '<div class="glass tp-overlap">' + TP.loading('Loading the hub…') + '</div>';
     load('getHubData').then(function (d) { if (d.version && d.built !== d.version) refresh(); checkUpdate().catch(function () {});
-      if (d.me && (d.me.owner || d.me.bookkeeper)) call('refreshWatch').then(function (j) { if (/refreshed/.test(j)) load('getHubData').catch(function () {}); }).catch(function () {}); }).catch(function (err) {
+      if (d.me && d.me.money) call('refreshWatch').then(function (j) { if (/refreshed/.test(j)) load('getHubData').catch(function () {}); }).catch(function () {}); }).catch(function (err) {
       $('#loading').innerHTML = '<div class="glass tp-overlap">' + empty('The hub didn\'t load: ' + ((err && err.message) || err), '<div><button type="button" class="tp-btn" data-retry>Try again</button></div>') + '</div>';
       $('#updated').innerHTML = '<span class="syncdot bad"></span><span>Not loaded</span>';
     });
