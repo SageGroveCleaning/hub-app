@@ -7,7 +7,7 @@
     url: 'https://gshpvmuwjpgzmxjqiewp.supabase.co',
     key: 'sb_publishable_fVMD-KLmh2KqUX6t446dCQ_-SAspNaR',
     tz: 'America/New_York',
-    version: '2026.12.21.1',
+    version: '2026.12.27.1',
     graceMin: 10,
     answerBy: 'Thursday at 6 PM',   // when the office would like job offers answered by
     showArrivals: true,  // first clock-in against the visit's start time. Information for the office, not a score sent to anyone.
@@ -160,7 +160,7 @@
   }
 
   /* ---------- who owes ---------- */
-  function collectSection(open, contacts, now) {
+  function collectSection(open, contacts, now, reminders, team) {
     var by = {}, info = {};
     contacts.forEach(function (c) { info[c.id] = c; });
     open.filter(function (i) { return ['past_due', 'awaiting_payment', 'sent_not_due'].indexOf(i.status) >= 0 && num(i.balance) > 0.005; }).forEach(function (i) {
@@ -173,6 +173,9 @@
       else { c.notDue += bal; c.buckets[0] += bal; }
       c.invoices.push({ num: i.invoice_number, amount: round(bal), due: i.due_date, daysLate: late ? days : null, url: String(i.web_uri || '') });
     });
+    // the newest "I reminded them" note per client (newest first from the database)
+    var names = {}; (team || []).forEach(function (p) { names[p.id] = p.name; });
+    (reminders || []).forEach(function (r) { var c = by[r.client_key]; if (c && !c.lastContact) c.lastContact = { at: r.at, by: names[r.by] || 'Someone', note: r.note || 'Reminded' }; });
     var clients = Object.keys(by).map(function (k) { var c = by[k]; c.total = round(c.total); c.pastDue = round(c.pastDue); c.notDue = round(c.notDue); c.buckets = c.buckets.map(round);
       c.invoices.sort(function (a, b) { return (b.daysLate || 0) - (a.daysLate || 0); }); c.invoices = c.invoices.slice(0, 40); return c; })
       .sort(function (a, b) { return b.pastDue - a.pastDue || b.total - a.total; });
@@ -225,12 +228,14 @@
       var invIds = recentRows.map(function (p) { return p.invoice_id; }).filter(Boolean).filter(function (x, i, a) { return a.indexOf(x) === i; }).slice(0, 150);
       var jobNums = entries.map(function (e) { return e.job_number; }).filter(function (x, i, a) { return x != null && a.indexOf(x) === i; }).slice(0, 300);
       var clientIds = open.map(function (i) { return i.client_id; }).filter(Boolean).filter(function (x, i, a) { return a.indexOf(x) === i; }).slice(0, 150);
+      var remindKeys = open.map(function (i) { return String(i.client_id || i.client_name || 'unknown'); }).filter(function (x, i, a) { return a.indexOf(x) === i; }).slice(0, 150);
       return Promise.all([
         invIds.length ? ask(sb.from('jobber_invoices').select('id,subject,job_title,web_uri').in('id', invIds), 'Invoices') : [],
         clientIds.length ? ask(sb.from('jobber_clients').select('id,name,email,phone,web_uri').in('id', clientIds), 'Clients') : [],
         open.concat(paidBal).length ? ask(sb.from('jobber_visits').select('invoice_id,start_at,assigned_names').in('invoice_id', open.concat(paidBal).map(function (i) { return i.id; }).slice(0, 200)).order('start_at').limit(1000), 'Visits') : [],
         jobNums.length ? ask(sb.from('jobber_jobs').select('job_number,title,client_name').in('job_number', jobNums).limit(300), 'Jobs') : [],
         seesMoney(me.role) ? sb.from('money_watch').select('at,data').limit(1).then(function (q) { return q.data || []; }, function () { return []; }) : [],
+        remindKeys.length ? sb.from('payment_reminders').select('client_key,note,at,by').in('client_key', remindKeys).order('at', { ascending: false }).limit(1000).then(function (q) { return q.data || []; }, function () { return []; }) : [],
       ]).then(function (x) {
         var jobInfo = {}; x[3].forEach(function (j) { jobInfo[j.job_number] = { client: j.client_name || '', title: j.title || '' }; });
         var served = {}; x[2].forEach(function (v) { (served[v.invoice_id] = served[v.invoice_id] || []).push(v); });
@@ -266,7 +271,7 @@
             requests: reqs.filter(function (q) { return ['converted', 'archived', 'completed'].indexOf(q.status) < 0; }).map(function (q) { return { title: q.title, client: q.client_name || q.contact_name, status: q.status, created: q.created_at, source: q.source, url: q.web_uri || '' }; }).sort(byNew),
             quotes: quotes.map(function (q) { return { num: q.quote_number, title: q.title, client: q.client_name, status: q.status, sent: q.sent_at, created: q.created_at, url: q.web_uri || '' }; }).sort(byNew),
             leads: leads.map(function (c) { return { name: c.name, source: c.lead_source, created: c.created_at, url: c.web_uri || '' }; }).sort(byNew).slice(0, 20) },
-          schedule: scheduleSection(visits, entries, now), hours: hoursSection(entries, now, jobInfo), collect: collectSection(open, x[1], now),
+          schedule: scheduleSection(visits, entries, now), hours: hoursSection(entries, now, jobInfo), collect: collectSection(open, x[1], now, x[5], team),
           hiring: { summary: null, links: {} }, email: {}, expenses: {}, books: null, jobHours: null,
           supplies: suppliesSection(r[13], r[14], r[15], team), todos: null, plan: null,
           links: [{ group: 'Jobber', label: 'Jobber', url: 'https://secure.getjobber.com/', note: 'Schedule, clients, invoices' },
@@ -1494,15 +1499,24 @@
     },
   };
 
+  /* "I reminded them" on Who owes: a note that the office reminded a client. It records only; it sends nothing. */
+  var REMIND = {
+    logReminder: function (key, name, note) {
+      key = clean(key, 200); if (!key) throw new Error('That client isn\'t on the list any more.');
+      return sb.from('payment_reminders').insert({ client_key: key, client_name: clean(name, 200), note: clean(note, 300) || 'Reminded', by: ME && ME.id }).select('id')
+        .then(function (r) { saved(r, 'That didn\'t save. Try again.'); }).then(fresh);
+    },
+  };
+
   /* The page calls these by name, as it did on the old hub. Anything not moved over yet says so plainly. */
-  var LATER = { importSupplies: 'Importing from the old sheet (already done)', submitExpense: 'Expenses', setExpenseStatus: 'Expenses', logReminder: 'Reminder notes', installUpdate: 'Updates' };
+  var LATER = { importSupplies: 'Importing from the old sheet (already done)', submitExpense: 'Expenses', setExpenseStatus: 'Expenses', installUpdate: 'Updates' };
   window.HUBCALL = function (fn) {
     if (fn === 'getHubData' || fn === 'refreshNow') return buildData().then(function (d) { return JSON.stringify(d); }).catch(function (e) {
       if (e && e.code === 'not-on-list') { gate('nolist'); throw new Error('This email isn\'t on the hub\'s list.'); }
       if (/JWT|token|401|not authenticated/i.test(String(e && e.message))) { gate('email'); }
       throw e;
     });
-    var doer = SUPPLY[fn] || TODO[fn] || SPEND[fn] || CLIENT[fn] || NOTICE[fn] || ASSIST[fn] || PUSH[fn] || TEAMFN[fn] || BANKLINK[fn] || PLANFN[fn] || OUTFN[fn] || HOTFN[fn];
+    var doer = SUPPLY[fn] || TODO[fn] || SPEND[fn] || CLIENT[fn] || NOTICE[fn] || ASSIST[fn] || PUSH[fn] || TEAMFN[fn] || BANKLINK[fn] || PLANFN[fn] || OUTFN[fn] || HOTFN[fn] || REMIND[fn];
     if (doer) { try { return Promise.resolve(doer.apply(null, arguments[1] || [])); } catch (e) { return Promise.reject(e); } }
     return Promise.reject(new Error((LATER[fn] || 'That') + ' hasn\'t moved to the new hub yet. Use the old hub for it for now.'));
   };

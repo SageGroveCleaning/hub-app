@@ -79,6 +79,7 @@ window.HUBFAKE = (function () {
   var seq = 0, deny = { message: 'new row violates row-level security policy', code: '42501' };
   var money = function () { return role === 'owner' || role === 'bookkeeper' || role === 'manager'; };
   var staff = function () { return role === 'owner' || role === 'bookkeeper' || role === 'manager'; };
+  var admin = function () { return role === 'owner' || role === 'bookkeeper'; };   // changes office-team rows and seeded to-dos (0030)
   function Q(rows) { this.rows = rows.slice(); }
   var cmp = function (a, b) { var x = isNaN(Date.parse(a)) || typeof a === 'number' ? a : Date.parse(a), y = isNaN(Date.parse(b)) || typeof b === 'number' ? b : Date.parse(b); return x < y ? -1 : x > y ? 1 : 0; };
   Q.prototype.select = function () { return this; };
@@ -115,13 +116,16 @@ window.HUBFAKE = (function () {
         if (tb === 'debts') r = Object.assign({ id: 'debt' + (++seq), active: true, updated_at: new Date().toISOString() }, r);
         if (tb === 'outreach') r = Object.assign({ id: 'out' + (++seq), at: new Date().toISOString() }, r);
         if (tb === 'client_hot') r = Object.assign({ id: 'hot' + (++seq), active: true, created_at: new Date().toISOString() }, r);
+        if (tb === 'payment_reminders') { if (!staff()) return { data: null, error: deny }; r = Object.assign({ id: 'rem' + (++seq), note: 'Reminded', at: new Date().toISOString(), by: myId() }, r); if (r.by !== myId()) return { data: null, error: deny }; }
+        if (tb === 'people' && !(admin() || (role === 'manager' && r.role === 'cleaner'))) return { data: null, error: deny };
         if (tb === 'offers') r = Object.assign({ status: 'waiting', note: '', answered_at: null }, r);
         var hit = op.t === 'upsert' ? T.filter(function (x) { return op.keys.every(function (k) { return x[k] === r[k]; }); })[0] : null;
         if (hit) { if (!op.ignore) Object.assign(hit, r); out.push(hit); } else { T.push(r); out.push(r); }
       }
       return { data: out, error: null };
     }
-    if (op.t === 'update') { if (tb === 'todos') this.rows = this.rows.filter(function (x) { return x.owner_role ? money() : x.created_by === myId(); });
+    if (op.t === 'update') { if (tb === 'todos') this.rows = this.rows.filter(function (x) { return x.owner_role ? admin() : x.created_by === myId(); });
+      if (tb === 'people') { if ('user_id' in op.patch) return { data: null, error: deny }; this.rows = this.rows.filter(function (x) { return admin() || (role === 'manager' && x.role === 'cleaner' && (!op.patch.role || op.patch.role === 'cleaner')); }); }
       this.rows.forEach(function (x) { Object.assign(x, op.patch, tb === 'supplies' ? { updated_at: new Date().toISOString(), updated_by: myId() } : tb === 'bank_tx' ? { sorted_at: new Date().toISOString() } : {}); }); return { data: this.rows, error: null }; }
     if (op.t === 'delete') { var gone = this.rows.filter(function (x) { return tb !== 'todo_notes' || x.by === myId(); }); DB[tb] = T.filter(function (x) { return gone.indexOf(x) < 0; }); return { data: gone, error: null }; }
   };

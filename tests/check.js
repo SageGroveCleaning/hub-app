@@ -604,6 +604,41 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
     ok(h.t === '<img src=x onerror="window.XSS=1">Imgname Co' && !h.img && xss === undefined, 'markup in a client name shows as text');
     await ctx.close(); }
 
+  // Who owes: "I reminded them" records a note (sends nothing) and shows as the last reminder
+  s = await open({ role: 'owner' });
+  await s.page.click('#nav [data-tab="money"]'); await s.page.click('#tab-money .seg [data-v="owed"]'); await s.page.waitForTimeout(400);
+  const remKey = await s.page.$eval('#tab-money [data-client]', b => b.dataset.client);
+  const remName = await s.page.evaluate(k => window.HUBCALL('getHubData').then(j => JSON.parse(j).collect.clients.find(c => c.key === k).name), remKey);
+  ok(/No reminder logged|^$/.test(await s.page.$eval('#tab-money [data-client="' + remKey + '"] .l2', e => e.innerText)), 'who owes: no reminder shown before one is logged');
+  await s.page.click('#tab-money [data-client="' + remKey + '"]'); await s.page.waitForTimeout(300);
+  ok(/None logged/.test(await text(s.page, '#sheet')), 'the client sheet says no reminder logged yet');
+  await s.page.click('#remLog'); await s.page.waitForTimeout(900);
+  const remToast = await s.page.evaluate(() => (document.querySelector('.toast') || {}).innerText || '');
+  ok(remToast.includes('Logged. ' + remName + ' shows as reminded today.') && !(await s.page.isVisible('#sheet #remLog')), '"I reminded them" closes the sheet and confirms');
+  await s.page.click('#tab-money [data-client="' + remKey + '"]'); await s.page.waitForTimeout(300);
+  const todayTxt = await s.page.evaluate(() => new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric' }));
+  const sheetTxt = await text(s.page, '#sheet');
+  ok(/Last reminder/.test(sheetTxt) && sheetTxt.includes(todayTxt) && /by Morgan/.test(sheetTxt) && !/None logged/.test(sheetTxt), 'reopening shows the last reminder with the date and who logged it');
+  await s.page.keyboard.press('Escape'); await s.page.waitForTimeout(200);
+  ok(/Reminded .* by Morgan/.test(await s.page.$eval('#tab-money [data-client="' + remKey + '"] .l2', e => e.innerText)), 'the who-owes row shows who reminded them');
+  ok(s.errs.length === 0, 'no page errors while logging a reminder: ' + s.errs.join(' | ')); await s.ctx.close();
+  s = await open({ role: 'cleaner' });
+  const clRem = await s.page.evaluate(async () => { const a = await window.HUBFAKE.from('payment_reminders').select('client_key'); const b = await window.HUBFAKE.from('payment_reminders').insert({ client_key: 'c1' }).select('id'); return { read: (a.data || []).length, addErr: !!b.error }; });
+  ok(clRem.read === 0 && clRem.addErr, 'a cleaner can\'t read or add reminders');
+  await s.ctx.close();
+  // the manager still adds, edits and removes cleaners (0030 keeps office rows to the owner and bookkeeper)
+  s = await open({ role: 'manager' });
+  const mT = (fn, args) => s.page.evaluate(([f, a]) => window.HUBCALL(f, a).then(x => { try { return JSON.parse(x); } catch (e) { return x; } }, e => ({ err: e.message })), [fn, args]);
+  let mr = await mT('saveCleaner', [{ name: 'Taylor Madeup', email: 'taylor@example.com' }]); const tay = !mr.err && mr.team.cleaners.find(c => c.name === 'Taylor Madeup');
+  ok(!!tay, 'manager: adds a cleaner');
+  mr = await mT('saveCleaner', [{ id: tay.id, name: 'Taylor Renamed', email: 'taylor@example.com', phone: '555-0100' }]);
+  ok(!mr.err && mr.team.cleaners.some(c => c.id === tay.id && c.name === 'Taylor Renamed'), 'manager: edits a cleaner');
+  mr = await mT('removeCleaner', [tay.id]);
+  ok(!mr.err && !mr.team.cleaners.some(c => c.id === tay.id), 'manager: removes a cleaner');
+  const mOff = await s.page.evaluate(async () => { const r = await window.HUBFAKE.from('todos').update({ title: 'Changed' }).eq('id', 'P1').select('id'); return (r.data || []).length; });
+  ok(mOff === 0, 'manager: can\'t change a seeded to-do');
+  await s.ctx.close();
+
   console.log(`${checks} checks, ${problems} problems`);
   await browser.close(); server.close(); process.exit(problems ? 1 : 0);
 })();
