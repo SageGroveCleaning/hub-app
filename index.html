@@ -667,11 +667,11 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
 <div id="gate" hidden></div>
 
 <script src="vendor/supabase.js"></script>
-<script src="hub.js?v=2026.12.27.1"></script>
+<script src="hub.js?v=2026.12.30.1"></script>
 <script>
 (function () {
   'use strict';
-  var PAGE_VERSION = '2026.12.27.1';
+  var PAGE_VERSION = '2026.12.30.1';
   var D = null;
 
   /* ---------- small helpers ---------- */
@@ -1193,10 +1193,12 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
   function hiringView() {
     var A = D.team.applicants, html = sect('Hiring', '<button type="button" data-applicantadd>Add a person</button>', String(A.filter(function (a) { return a.stage !== 'no' && a.stage !== 'active'; }).length) + ' in progress');
     if (!A.length) return html + '<div class="glass">' + empty('Nobody on the hiring list yet. Add each applicant, then move them along: phone call, trial clean, offered jobs, taking jobs.') + '</div>';
-    STAGES.forEach(function (st) { var rows = A.filter(function (a) { return a.stage === st[0]; }); if (!rows.length) return;
-      html += '<div class="glass" style="margin-bottom:12px"><div class="sub"><span>' + st[1] + '</span><span class="num">' + rows.length + '</span></div>' + list(rows, function (a) {
+    if (A.every(function (a) { return a.stage === 'no'; })) html += '<div class="glass" style="margin-bottom:12px">' + empty('Nobody in progress right now.') + '</div>';
+    STAGES.forEach(function (st) { var rows = A.filter(function (a) { return a.stage === st[0]; }), off = st[0] === 'no'; if (!rows.length) return;
+      html += '<div class="glass" style="margin-bottom:12px">' + (off ? '<details class="fold" id="apOff"><summary><span class="tp-t"><b>' + st[1] + '</b><span>Off the list. Tap a name to see their notes or put them back.</span></span><span class="amt">' + rows.length + '</span></summary><div class="body">' :
+        '<div class="sub"><span>' + st[1] + '</span><span class="num">' + rows.length + '</span></div>') + list(rows, function (a) {
         return row({ tile: tile(initial(a.name), st[0] === 'no' ? 'tp-plain' : ''), title: esc(a.name), sub: dots([a.phoneScore != null ? 'Phone ' + a.phoneScore + '/25' : '', a.trialScore != null ? 'Trial ' + a.trialScore + '/30' : '', a.standardsSigned ? 'Standards signed' : '', esc(a.source)]) || 'Added ' + esc(fmtDate(a.created)),
-          sub2: a.checkinDue ? '<em class="badtxt" style="font-style:normal">30-day check-in due ' + esc(fmtDate(a.checkinDate)) + '</em>' : (a.stage === 'active' && a.checkinDate && !a.checkinDone ? '30-day check-in ' + esc(fmtDate(a.checkinDate)) : ''), attrs: 'data-applicant="' + esc(a.id) + '"' }); }, { max: st[0] === 'no' ? 3 : 12 }) + '</div>'; });
+          sub2: a.checkinDue ? '<em class="badtxt" style="font-style:normal">30-day check-in due ' + esc(fmtDate(a.checkinDate)) + '</em>' : (a.stage === 'active' && a.checkinDate && !a.checkinDone ? '30-day check-in ' + esc(fmtDate(a.checkinDate)) : ''), attrs: 'data-applicant="' + esc(a.id) + '"' }); }, { max: 12 }) + (off ? '</div></details>' : '') + '</div>'; });
     return html;
   }
   function applicantForm(id) {
@@ -1211,7 +1213,12 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
       '<div class="fgrid"><div><label class="tp-label" for="apSigned">Standards signed</label><input class="tp-input" id="apSigned" type="date" value="' + v('standardsSigned') + '"></div><div><label class="tp-label" for="apCheck">30-day check-in</label><input class="tp-input" id="apCheck" type="date" value="' + v('checkinDate') + '"></div></div>' +
       '<label class="tp-row" style="padding:10px 0;cursor:pointer"><input type="checkbox" class="tick" id="apDone"' + (a.checkinDone ? ' checked' : '') + '><span class="tp-t"><b>30-day check-in done</b></span></label>' +
       '<label class="tp-label" for="apNotes">Notes</label><textarea class="tp-input" id="apNotes" rows="3" maxlength="2000">' + v('notes') + '</textarea>' +
-      '<div class="tp-err" id="apErr" role="alert" hidden></div><div class="acts"><button type="submit" class="tp-btn" id="apSave">Save</button><button type="button" class="tp-btn tp-ghost" data-close>Cancel</button></div></form>');
+      '<div class="tp-err" id="apErr" role="alert" hidden></div><div class="acts"><button type="submit" class="tp-btn" id="apSave">Save</button><button type="button" class="tp-btn tp-ghost" data-close>Cancel</button></div>' +
+      (a.id && a.stage !== 'no' ? '<div class="acts"><button type="button" class="tp-btn tp-danger" id="apRemove">Remove from the list</button></div><p class="muted small" style="margin:6px 0 0">For someone who is no longer a candidate. Their notes and scores are kept under "Not moving forward".</p>' : '') + '</form>');
+    if ($('#apRemove')) $('#apRemove').addEventListener('click', function () { var b = this; b.disabled = true;
+      load('setApplicantStage', [a.id, 'no']).then(function () { TG.closeSheet(); TG.toast(a.name + ' is off the hiring list', 'Undo', function () {
+        load('setApplicantStage', [a.id, a.stage]).then(function () { TG.toast(a.name + ' is back on the list'); }).catch(function (x) { TG.toast((x && x.message) || 'That didn\'t save. Try again.'); }); }); })
+        .catch(function (x) { b.disabled = false; $('#apErr').hidden = false; $('#apErr').textContent = (x && x.message) || 'That didn\'t save. Try again.'; }); });
     $('#apForm').addEventListener('submit', function (e) { e.preventDefault(); var b = $('#apSave'); b.disabled = true;
       load('saveApplicant', [{ id: a.id || null, name: $('#apName').value, phone: $('#apPhone').value, email: a.email || '', source: $('#apSource').value, stage: $('#apStage').value, phoneScore: $('#apPs').value.trim(), trialScore: $('#apTs').value.trim(), openDays: $('#apDays').value,
         standardsSigned: $('#apSigned').value, checkinDate: $('#apCheck').value, checkinDone: $('#apDone').checked, notes: $('#apNotes').value }]).then(function () { TG.closeSheet(); TG.toast('Saved'); })

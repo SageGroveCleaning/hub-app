@@ -7,7 +7,7 @@
     url: 'https://gshpvmuwjpgzmxjqiewp.supabase.co',
     key: 'sb_publishable_fVMD-KLmh2KqUX6t446dCQ_-SAspNaR',
     tz: 'America/New_York',
-    version: '2026.12.27.1',
+    version: '2026.12.30.1',
     graceMin: 10,
     answerBy: 'Thursday at 6 PM',   // when the office would like job offers answered by
     showArrivals: true,  // first clock-in against the visit's start time. Information for the office, not a score sent to anyone.
@@ -1051,6 +1051,11 @@
       if (row.stage === 'active' && !row.checkin_date) row.checkin_date = ymd(addDays(new Date(), 30));   // the 30-day check-in
       var go = f.id ? sb.from('applicants').update(row).eq('id', String(f.id)).select('id') : sb.from('applicants').insert(row).select('id');
       return go.then(function (r) { saved(r, 'That person isn\'t on the list any more.'); }).then(fresh);
+    },
+    /* Moves someone on the hiring list without touching anything else. 'no' takes them off the list; the record is kept. */
+    setApplicantStage: function (id, stage) {
+      if (['applied', 'phone', 'trial', 'offered', 'active', 'no'].indexOf(stage) < 0) throw new Error('Pick a stage.');
+      return sb.from('applicants').update({ stage: stage }).eq('id', String(id)).select('id').then(function (r) { saved(r, 'That person isn\'t on the list any more.'); }).then(fresh);
     },
     /* A cleaner answers one of their job offers. */
     answerOffer: function (visitId, status, note) {

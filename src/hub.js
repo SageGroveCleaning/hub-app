@@ -1052,6 +1052,11 @@
       var go = f.id ? sb.from('applicants').update(row).eq('id', String(f.id)).select('id') : sb.from('applicants').insert(row).select('id');
       return go.then(function (r) { saved(r, 'That person isn\'t on the list any more.'); }).then(fresh);
     },
+    /* Moves someone on the hiring list without touching anything else. 'no' takes them off the list; the record is kept. */
+    setApplicantStage: function (id, stage) {
+      if (['applied', 'phone', 'trial', 'offered', 'active', 'no'].indexOf(stage) < 0) throw new Error('Pick a stage.');
+      return sb.from('applicants').update({ stage: stage }).eq('id', String(id)).select('id').then(function (r) { saved(r, 'That person isn\'t on the list any more.'); }).then(fresh);
+    },
     /* A cleaner answers one of their job offers. */
     answerOffer: function (visitId, status, note) {
       if (['accepted', 'declined', 'conflict'].indexOf(status) < 0) throw new Error('Pick accept, decline or report a conflict.');

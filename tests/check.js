@@ -255,6 +255,11 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
   await s.page.click('#sheet [data-close]'); await s.page.click('#tab-more .seg [data-v="hiring"]'); await s.page.waitForTimeout(200);
   await s.page.click('[data-applicantadd]'); await s.page.waitForTimeout(200); await s.page.fill('#apName', 'Dana Applicant'); await s.page.selectOption('#apStage', 'active'); await s.page.click('#apSave'); await s.page.waitForTimeout(500); await s.page.screenshot({ path: path.join(shots, 'hiring.png'), fullPage: true });
   ok(/Dana Applicant/.test(await text(s.page, '#tab-more')) && /taking jobs/i.test(await text(s.page, '#tab-more')), 'Hiring screen lists people by stage');
+  await s.page.click('#tab-more [data-applicant]:has-text("Dana Applicant")'); await s.page.waitForTimeout(200); await s.page.screenshot({ path: path.join(shots, 'hiring-sheet.png'), fullPage: true }); await s.page.click('#apRemove'); await s.page.waitForTimeout(500);
+  ok(await s.page.evaluate(() => { const d = document.querySelector('#apOff'); return !!d && !d.open && /Dana Applicant/.test(d.textContent); }), 'removing someone moves them to the folded "Not moving forward" list'); await noSideScroll(s.page, 'hiring'); await s.page.screenshot({ path: path.join(shots, 'hiring-removed.png'), fullPage: true });
+  await s.page.click('.toast button'); await s.page.waitForTimeout(500); ok(/taking jobs/i.test(await text(s.page, '#tab-more')), 'Undo puts them back at the same stage');
+  await s.page.click('#tab-more [data-applicant]:has-text("Dana Applicant")'); await s.page.waitForTimeout(200); await s.page.click('#apRemove'); await s.page.waitForTimeout(500); await s.page.click('#apOff summary'); await s.page.click('#apOff [data-applicant]'); await s.page.waitForTimeout(200);
+  ok(!(await s.page.$('#apRemove')), 'no remove button once someone is off the list'); await s.page.selectOption('#apStage', 'phone'); await s.page.click('#apSave'); await s.page.waitForTimeout(500); ok(/phone call/i.test(await text(s.page, '#tab-more')) && !(await s.page.$('#apOff')), 'changing the stage puts someone back');
   ok(!s.errs.length, 'no page errors on Team and Hiring: ' + s.errs.join(' | ')); await s.ctx.close();
   // a cleaner's own page
   for (const w of [390, 340]) { s = await open({ role: 'cleaner', w });
