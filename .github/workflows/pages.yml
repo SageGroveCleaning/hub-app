@@ -1,0 +1,35 @@
+# Every push to main runs the page checks; the site is published only if all of them pass.
+# A failed run leaves the last good version live.
+# Turn on once: Settings > Pages > Build and deployment > Source: GitHub Actions.
+name: Test and publish
+on:
+  push: { branches: [main] }
+  workflow_dispatch: {}
+permissions: { contents: read, pages: write, id-token: write }
+concurrency: { group: pages, cancel-in-progress: false }   # two pushes close together publish in order
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Install the test browser (outside the site folder, so it isn't published)
+        run: |
+          npm i --prefix /tmp/pw --no-audit --no-fund playwright@1
+          /tmp/pw/node_modules/.bin/playwright install --with-deps chromium
+      - name: Built files match src/
+        run: python3 build.py && git diff --exit-code -- index.html hub.js version.json
+      - name: Page checks
+        env: { NODE_PATH: /tmp/pw/node_modules }
+        run: node tests/check.js /tmp/shots
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: . }
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    environment: { name: github-pages, url: "${{ steps.d.outputs.page_url }}" }
+    steps:
+      - id: d
+        uses: actions/deploy-pages@v4
