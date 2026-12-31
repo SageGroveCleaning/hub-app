@@ -2629,15 +2629,21 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
   }
 
   /* ---------- render ---------- */
+  /* Parts that didn't load are named in the Updated line, so one broken part never blanks the whole hub. */
+  function showLoadWarnings() {
+    var w = (D && D.loadWarnings) || [];
+    if (w.length) $('#updated').innerHTML = '<span class="syncdot bad"></span><span>Didn\'t load: ' + esc(w.join(', ')) + '. Tap refresh to try again.</span>';
+  }
   function render() {
     $('#loading').innerHTML = '';
     document.body.classList.toggle('cleaner', !!D.me.cleaner);
-    if (D.me.cleaner) { greet(); $('#who').textContent = D.me.name || ''; $('#updated').innerHTML = '<span class="syncdot"></span><span>Updated ' + esc(ago(D.updated)) + '</span>'; renderCleaner(); return; }
+    if (D.me.cleaner) { greet(); $('#who').textContent = D.me.name || ''; $('#updated').innerHTML = '<span class="syncdot"></span><span>Updated ' + esc(ago(D.updated)) + '</span>'; showLoadWarnings(); renderCleaner(); return; }
     greet();
     var age = Date.now() - new Date(D.updated), stale = age > 90 * 60000, st = $('#updated');
     st.classList.toggle('stale', stale);
     st.innerHTML = '<span class="syncdot' + (stale ? ' bad' : '') + '"></span><span>' + (stale ? 'Jobber data is from ' + esc(ago(D.updated)) + '. The automatic copy may have stopped.' : 'Updated ' + esc(ago(D.updated))) + '</span>';
     st.title = new Date(D.updated).toLocaleString();
+    showLoadWarnings();
     $('#who').textContent = D.me.name || '';
     setBell(); var cb = $('#chatBtn'); cb.hidden = !D.chatUrl; if (D.chatUrl) cb.href = safeUrl(D.chatUrl);
     setBadge('more', D.inquiries.requests.filter(isNewReq).length + D.team.open + D.team.offers.declined + D.team.offers.conflict);

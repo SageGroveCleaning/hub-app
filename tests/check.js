@@ -557,6 +557,31 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
   const later = await s.page.evaluate(() => window.HUBCALL('submitExpense', []).then(() => 'saved', e => e.message));
   ok(/hasn.t moved/.test(later), 'not-yet-moved actions say so instead of failing silently'); await s.ctx.close();
 
+  // one minor part failing never blanks the hub; a hung request gives up instead of spinning forever
+  { const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } }); const page = await ctx.newPage(); const errs = []; page.on('pageerror', e => errs.push(String(e)));
+    await page.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
+    await page.addInitScript(() => { window.FAKE_ROLE = 'owner'; window.FAKE_FAIL = ['todo_notes', 'settings']; }); await page.addInitScript({ path: path.join(__dirname, 'fake.js') });
+    await page.goto('http://localhost:8765/'); await page.waitForTimeout(1200);
+    const upd = await page.textContent('#updated');
+    ok(/Didn.t load: To-do notes, Settings/.test(upd), 'a failed minor query is named in the Updated line (' + upd.trim() + ')');
+    ok(await page.isVisible('#tab-overview') && (await page.$$('#tab-overview .glass')).length > 2, 'the home page still draws when two minor queries fail');
+    await page.evaluate(() => document.querySelector('#nav [data-tab="money"]').click()); await page.waitForTimeout(500);
+    ok(await page.isVisible('#tab-money'), 'Money still opens when two minor queries fail');
+    await page.route('**/hang-test', () => {});   // never answers
+    const t0 = Date.now();
+    const hung = await page.evaluate(() => { window.HUB_TIMEOUT_MS = 500; return window.HUBNET.timedFetch('/hang-test').then(() => 'answered', e => e.name + ': ' + e.message); });
+    ok(/^TimeoutError/.test(hung) && Date.now() - t0 < 3000, 'a hung request gives up after its time limit (' + hung + ')');
+    await page.evaluate(() => { window.HUB_TIMEOUT_MS = 0; });
+    const fine = await page.evaluate(() => window.HUBNET.timedFetch('/version.json').then(r => r.status, e => e.message));
+    ok(fine === 200, 'a normal request still answers through the time limit');
+    ok(!errs.length, 'no page errors when parts fail ' + errs.join(' | ')); await ctx.close(); }
+  { const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } }); const page = await ctx.newPage();
+    await page.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
+    await page.addInitScript(() => { window.FAKE_ROLE = 'owner'; window.FAKE_FAIL = ['whoami']; }); await page.addInitScript({ path: path.join(__dirname, 'fake.js') });
+    await page.goto('http://localhost:8765/'); await page.waitForTimeout(1200);
+    ok(!/^Updated/.test((await page.textContent('#updated')).trim()), 'if your own account can\'t load, the hub says so instead of drawing empty pages');
+    await ctx.close(); }
+
   // iPhone Duo: folded, open, sideways, Split View (screen always reports 466 x 678)
   const duo = async (w, h) => { const ctx = await browser.newContext({ viewport: { width: w, height: h }, screen: { width: 466, height: 678 }, deviceScaleFactor: 1 });
     await ctx.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort()); const page = await ctx.newPage(); const errs = []; page.on('pageerror', e => errs.push(String(e)));

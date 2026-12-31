@@ -12,7 +12,19 @@
     answerBy: 'Thursday at 6 PM',   // when the office would like job offers answered by
     showArrivals: true,  // first clock-in against the visit's start time. Information for the office, not a score sent to anyone.
   };
-  var sb = window.HUBFAKE || window.supabase.createClient(CFG.url, CFG.key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: 'sg-hub-auth' } });
+  /* Every request has a time limit, so a hung connection shows an error instead of an endless spinner.
+     Server functions get longer: an A.I.V.A. answer can take more time than a database read. */
+  function timedFetch(input, init) {
+    init = init || {};
+    var url = String((input && input.url) || input), ms = window.HUB_TIMEOUT_MS || (/\/functions\/v1\//.test(url) ? 90000 : 20000);
+    var ctl = new AbortController(), why = function () { try { return new DOMException('No answer from the hub after ' + Math.round(ms / 1000) + ' seconds. Check your connection and try again.', 'TimeoutError'); } catch (x) { var e = new Error('No answer from the hub. Check your connection and try again.'); e.name = 'TimeoutError'; return e; } };
+    var t = setTimeout(function () { ctl.abort(why()); }, ms);
+    if (init.signal) { if (init.signal.aborted) ctl.abort(init.signal.reason); else init.signal.addEventListener('abort', function () { ctl.abort(init.signal.reason); }, { once: true }); }
+    var done = function () { clearTimeout(t); };
+    return fetch(input, Object.assign({}, init, { signal: ctl.signal })).then(function (r) { done(); return r; }, function (e) { done(); throw (ctl.signal.aborted && ctl.signal.reason) || e; });
+  }
+  window.HUBNET = { timedFetch: timedFetch };   // for tests/check.js
+  var sb = window.HUBFAKE || window.supabase.createClient(CFG.url, CFG.key, { global: { fetch: timedFetch }, auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: 'sg-hub-auth' } });
   var DAY = 864e5;
 
   /* ---------- dates, always in the business's time zone ---------- */
@@ -189,6 +201,12 @@
 
   /* ---------- one read of everything the page shows ---------- */
   function ask(q, what) { return q.then(function (r) { if (r.error) throw new Error((what || 'The hub') + ' didn\'t load: ' + r.error.message); return r.data || []; }); }
+  /* Only who you are and the team list are needed to draw the hub. Anything else that fails is listed in a note instead of blanking every tab. */
+  var WARN = [];
+  function soft(q, what, fallback) {
+    return ask(q, what).catch(function (e) { WARN.push(what); if (window.console) console.warn(e && e.message); return fallback === undefined ? [] : fallback; });
+  }
+  function warnings() { return WARN.filter(function (w, i, a) { return a.indexOf(w) === i; }); }
   function buildData() {
     return ask(sb.rpc('whoami'), 'Your account').then(function (w) {
       if (w[0] && w[0].role === 'cleaner') { ME = w[0]; TEAM = [w[0]]; return cleanerData(w[0], new Date()); }
@@ -196,30 +214,31 @@
     });
   }
   function staffData() {
+    WARN = [];
     var now = new Date(), today0 = localMidnight(ymd(now)), paySun = startOfPayWeek(now);
     var iso = function (d) { return d.toISOString(); };
     return Promise.all([
       ask(sb.rpc('whoami'), 'Your account'),
       ask(sb.rpc('team_names'), 'The team list'),
-      ask(sb.rpc('hub_cash_months', { p_months: 12 }), 'Money in'),
-      ask(sb.from('jobber_payments').select('id,record_type,adjustment_type,amount,entry_date,invoice_id,invoice_number,client_name').in('adjustment_type', ['PAYMENT', 'DEPOSIT', 'REFUND']).gte('entry_date', iso(new Date(now.getTime() - 50 * DAY))).order('entry_date', { ascending: false }).limit(1000), 'Payments'),
-      ask(sb.from('jobber_invoices').select('id,invoice_number,status,client_id,client_name,issued_date,due_date,total,balance,created_at,web_uri').in('status', ['past_due', 'awaiting_payment', 'sent_not_due', 'draft']).limit(1000), 'Invoices'),
-      ask(sb.from('jobber_invoices').select('id,invoice_number,status,client_id,client_name,issued_date,due_date,total,balance,created_at,web_uri').eq('status', 'paid').gt('balance', 0.005).limit(200), 'Invoices'),
-      ask(sb.from('jobber_jobs').select('job_number,title,status,client_name,completed_at,end_at,done_uninvoiced_total,done_uninvoiced_visits,web_uri').gt('done_uninvoiced_total', 0.005).limit(500), 'Jobs'),
-      ask(sb.from('jobber_requests').select('title,status,client_name,contact_name,source,created_at,web_uri').limit(200), 'Requests'),
-      ask(sb.from('jobber_quotes').select('quote_number,title,status,client_name,sent_at,created_at,web_uri').in('status', ['awaiting_response', 'changes_requested', 'draft']).limit(200), 'Quotes'),
-      ask(sb.from('jobber_clients').select('name,lead_source,created_at,web_uri').eq('is_lead', true).not('is_archived', 'is', true).gte('created_at', iso(new Date(now.getTime() - 60 * DAY))).limit(100), 'Leads'),
-      ask(sb.from('jobber_visits').select('id,title,start_at,end_at,all_day,is_complete,client_id,client_name,job_number,job_title,job_web_uri,assigned_names,time_entry_ids').gte('start_at', iso(addDays(today0, -7))).lt('start_at', iso(addDays(today0, 8))).order('start_at').limit(1000), 'The schedule'),
-      ask(sb.from('jobber_time_entries').select('id,start_at,end_at,seconds,approved,ticking,user_name,job_number').gte('start_at', iso(addDays(paySun, -7))).lt('start_at', iso(addDays(paySun, 7))).limit(2000), 'Time entries'),
-      ask(sb.rpc('jobber_sync_status'), 'The Jobber status'),
-      ask(sb.from('supplies').select('*').eq('active', true).order('item').limit(3000), 'Supplies'),
-      ask(sb.from('supply_locations').select('*').order('sort'), 'Supply locations'),
-      ask(sb.from('supply_log').select('to_value').eq('action', 'ordered').gte('at', iso(localMidnight(ymd(now).slice(0, 8) + '01'))).limit(1000), 'Supply orders'),
-      ask(sb.from('todos').select('*').eq('active', true).order('sort').limit(500), 'To-dos'),
-      ask(sb.from('todo_done').select('todo_id,period,done,done_at,done_by').in('period', todoPeriods(now)).limit(2000), 'To-dos'),
-      ask(sb.from('todo_notes').select('id,todo_id,by,at').order('at', { ascending: false }).limit(5000), 'To-do notes'),
-      ask(sb.from('person_prefs').select('notify,seen,push').limit(1), 'Your settings'),
-      ask(sb.from('settings').select('key,value').in('key', ['chat_url']), 'Settings'),
+      soft(sb.rpc('hub_cash_months', { p_months: 12 }), 'Money in'),
+      soft(sb.from('jobber_payments').select('id,record_type,adjustment_type,amount,entry_date,invoice_id,invoice_number,client_name').in('adjustment_type', ['PAYMENT', 'DEPOSIT', 'REFUND']).gte('entry_date', iso(new Date(now.getTime() - 50 * DAY))).order('entry_date', { ascending: false }).limit(1000), 'Payments'),
+      soft(sb.from('jobber_invoices').select('id,invoice_number,status,client_id,client_name,issued_date,due_date,total,balance,created_at,web_uri').in('status', ['past_due', 'awaiting_payment', 'sent_not_due', 'draft']).limit(1000), 'Invoices'),
+      soft(sb.from('jobber_invoices').select('id,invoice_number,status,client_id,client_name,issued_date,due_date,total,balance,created_at,web_uri').eq('status', 'paid').gt('balance', 0.005).limit(200), 'Invoices'),
+      soft(sb.from('jobber_jobs').select('job_number,title,status,client_name,completed_at,end_at,done_uninvoiced_total,done_uninvoiced_visits,web_uri').gt('done_uninvoiced_total', 0.005).limit(500), 'Jobs'),
+      soft(sb.from('jobber_requests').select('title,status,client_name,contact_name,source,created_at,web_uri').limit(200), 'Requests'),
+      soft(sb.from('jobber_quotes').select('quote_number,title,status,client_name,sent_at,created_at,web_uri').in('status', ['awaiting_response', 'changes_requested', 'draft']).limit(200), 'Quotes'),
+      soft(sb.from('jobber_clients').select('name,lead_source,created_at,web_uri').eq('is_lead', true).not('is_archived', 'is', true).gte('created_at', iso(new Date(now.getTime() - 60 * DAY))).limit(100), 'Leads'),
+      soft(sb.from('jobber_visits').select('id,title,start_at,end_at,all_day,is_complete,client_id,client_name,job_number,job_title,job_web_uri,assigned_names,time_entry_ids').gte('start_at', iso(addDays(today0, -7))).lt('start_at', iso(addDays(today0, 8))).order('start_at').limit(1000), 'The schedule'),
+      soft(sb.from('jobber_time_entries').select('id,start_at,end_at,seconds,approved,ticking,user_name,job_number').gte('start_at', iso(addDays(paySun, -7))).lt('start_at', iso(addDays(paySun, 7))).limit(2000), 'Time entries'),
+      soft(sb.rpc('jobber_sync_status'), 'The Jobber status'),
+      soft(sb.from('supplies').select('*').eq('active', true).order('item').limit(3000), 'Supplies'),
+      soft(sb.from('supply_locations').select('*').order('sort'), 'Supply locations'),
+      soft(sb.from('supply_log').select('to_value').eq('action', 'ordered').gte('at', iso(localMidnight(ymd(now).slice(0, 8) + '01'))).limit(1000), 'Supply orders'),
+      soft(sb.from('todos').select('*').eq('active', true).order('sort').limit(500), 'To-dos'),
+      soft(sb.from('todo_done').select('todo_id,period,done,done_at,done_by').in('period', todoPeriods(now)).limit(2000), 'To-dos'),
+      soft(sb.from('todo_notes').select('id,todo_id,by,at').order('at', { ascending: false }).limit(5000), 'To-do notes'),
+      soft(sb.from('person_prefs').select('notify,seen,push').limit(1), 'Your settings'),
+      soft(sb.from('settings').select('key,value').in('key', ['chat_url']), 'Settings'),
     ].concat(teamQueries(now))).then(function (r) {
       var me = r[0][0], team = r[1], months = r[2], pay = r[3], open = r[4], paidBal = r[5], jobs = r[6], reqs = r[7], quotes = r[8], leads = r[9], visits = r[10], entries = r[11], sync = r[12];
       ME = me || null; TEAM = team;
@@ -230,10 +249,10 @@
       var clientIds = open.map(function (i) { return i.client_id; }).filter(Boolean).filter(function (x, i, a) { return a.indexOf(x) === i; }).slice(0, 150);
       var remindKeys = open.map(function (i) { return String(i.client_id || i.client_name || 'unknown'); }).filter(function (x, i, a) { return a.indexOf(x) === i; }).slice(0, 150);
       return Promise.all([
-        invIds.length ? ask(sb.from('jobber_invoices').select('id,subject,job_title,web_uri').in('id', invIds), 'Invoices') : [],
-        clientIds.length ? ask(sb.from('jobber_clients').select('id,name,email,phone,web_uri').in('id', clientIds), 'Clients') : [],
-        open.concat(paidBal).length ? ask(sb.from('jobber_visits').select('invoice_id,start_at,assigned_names').in('invoice_id', open.concat(paidBal).map(function (i) { return i.id; }).slice(0, 200)).order('start_at').limit(1000), 'Visits') : [],
-        jobNums.length ? ask(sb.from('jobber_jobs').select('job_number,title,client_name').in('job_number', jobNums).limit(300), 'Jobs') : [],
+        invIds.length ? soft(sb.from('jobber_invoices').select('id,subject,job_title,web_uri').in('id', invIds), 'Invoices') : [],
+        clientIds.length ? soft(sb.from('jobber_clients').select('id,name,email,phone,web_uri').in('id', clientIds), 'Clients') : [],
+        open.concat(paidBal).length ? soft(sb.from('jobber_visits').select('invoice_id,start_at,assigned_names').in('invoice_id', open.concat(paidBal).map(function (i) { return i.id; }).slice(0, 200)).order('start_at').limit(1000), 'Visits') : [],
+        jobNums.length ? soft(sb.from('jobber_jobs').select('job_number,title,client_name').in('job_number', jobNums).limit(300), 'Jobs') : [],
         seesMoney(me.role) ? sb.from('money_watch').select('at,data').limit(1).then(function (q) { return q.data || []; }, function () { return []; }) : [],
         remindKeys.length ? sb.from('payment_reminders').select('client_key,note,at,by').in('client_key', remindKeys).order('at', { ascending: false }).limit(1000).then(function (q) { return q.data || []; }, function () { return []; }) : [],
       ]).then(function (x) {
@@ -259,6 +278,7 @@
         var newest = sync.map(function (s) { return s.last_copied; }).filter(Boolean).sort().pop();
         var keeper = team.filter(function (p) { return p.role === 'bookkeeper'; })[0];
         var D = {
+          loadWarnings: warnings(),
           updated: newest || now.toISOString(), built: CFG.version, version: CFG.version, url: '', lastSync: lastSync,
           me: { name: me.name, role: me.role, money: seesMoney(me.role), bookkeeper: me.role === 'bookkeeper', owner: me.role === 'owner', bookkeeperName: keeper ? keeper.name : '' },
           cash: money ? { thisMonth: nM ? mlist[nM - 1].t : 0, lastMonth: nM > 1 ? mlist[nM - 2].t : 0, last30: round(last30), months: mlist, recent: recent, bank: bank } : { hidden: true, months: [], recent: [], bank: null },
@@ -984,15 +1004,15 @@
   }
   function teamQueries(now) {
     var today0 = localMidnight(ymd(now));
-    return [ask(sb.from('people').select('id,name,email,phone,jobber_name,role,active,user_id').eq('role', 'cleaner').limit(200), 'The team'),
-      ask(sb.from('availability').select('person_id,days,hours_wanted,note').limit(500), 'Open days'),
-      ask(sb.from('unavailable').select('id,person_id,from_date,to_date,from_time,to_time,note').gte('to_date', ymd(now)).limit(1000), 'Unavailable dates'),
-      ask(sb.from('jobber_visits').select('id,start_at,end_at,all_day,is_complete,client_name,assigned_names').gte('start_at', today0.toISOString()).lt('start_at', addDays(today0, 16).toISOString()).order('start_at').limit(1500), 'The schedule'),
-      ask(sb.from('offers').select('visit_id,person_id,week,status,note,answered_at').gte('week', ymd(startOfWeek(now))).limit(2000), 'Job offers'),
-      ask(sb.from('visit_overrides').select('visit_id,person_id,reason,by,at').gte('at', addDays(today0, -30).toISOString()).limit(1000), 'Schedule notes'),
-      ask(sb.from('applicants').select('*').order('created_at', { ascending: false }).limit(500), 'Hiring'),
-      ask(sb.rpc('team_office'), 'The office team'),
-      ask(sb.from('client_hot').select('id,client_id,tag,note').eq('active', true).order('created_at').limit(5000), 'Hot zones')];
+    return [soft(sb.from('people').select('id,name,email,phone,jobber_name,role,active,user_id').eq('role', 'cleaner').limit(200), 'The team'),
+      soft(sb.from('availability').select('person_id,days,hours_wanted,note').limit(500), 'Open days'),
+      soft(sb.from('unavailable').select('id,person_id,from_date,to_date,from_time,to_time,note').gte('to_date', ymd(now)).limit(1000), 'Unavailable dates'),
+      soft(sb.from('jobber_visits').select('id,start_at,end_at,all_day,is_complete,client_name,assigned_names').gte('start_at', today0.toISOString()).lt('start_at', addDays(today0, 16).toISOString()).order('start_at').limit(1500), 'The schedule'),
+      soft(sb.from('offers').select('visit_id,person_id,week,status,note,answered_at').gte('week', ymd(startOfWeek(now))).limit(2000), 'Job offers'),
+      soft(sb.from('visit_overrides').select('visit_id,person_id,reason,by,at').gte('at', addDays(today0, -30).toISOString()).limit(1000), 'Schedule notes'),
+      soft(sb.from('applicants').select('*').order('created_at', { ascending: false }).limit(500), 'Hiring'),
+      soft(sb.rpc('team_office'), 'The office team'),
+      soft(sb.from('client_hot').select('id,client_id,tag,note').eq('active', true).order('created_at').limit(5000), 'Hot zones')];
   }
   var TEAMFN = {
     saveCleaner: function (f) {
@@ -1066,15 +1086,16 @@
   };
   /* What a cleaner sees: their own jobs, their offers, their open days and unavailable dates. Nothing about money or other people. */
   function cleanerData(me, now) {
-    return Promise.all([ask(sb.rpc('my_jobs'), 'Your jobs'), ask(sb.from('offers').select('visit_id,status,note,week,answered_at').limit(500), 'Your job offers'),
-      ask(sb.from('availability').select('days,hours_wanted,note').limit(1), 'Your open days'), ask(sb.from('unavailable').select('id,from_date,to_date,from_time,to_time,note').gte('to_date', ymd(now)).order('from_date').limit(200), 'Your unavailable dates'), ask(sb.rpc('my_hot'), 'Notes for your jobs')]).then(function (r) {
+    WARN = [];
+    return Promise.all([ask(sb.rpc('my_jobs'), 'Your jobs'), soft(sb.from('offers').select('visit_id,status,note,week,answered_at').limit(500), 'Your job offers'),
+      soft(sb.from('availability').select('days,hours_wanted,note').limit(1), 'Your open days'), soft(sb.from('unavailable').select('id,from_date,to_date,from_time,to_time,note').gte('to_date', ymd(now)).order('from_date').limit(200), 'Your unavailable dates'), soft(sb.rpc('my_hot'), 'Notes for your jobs')]).then(function (r) {
       var hot = {}; r[4].forEach(function (h) { (hot[h.visit_id] = hot[h.visit_id] || []).push({ tag: h.tag, note: h.note }); });
       var off = {}; r[1].forEach(function (o) { off[o.visit_id] = o; });
       var a = r[2][0] || {}, nextMon = addDays(startOfWeek(now), 7).getTime(), afterMon = addDays(startOfWeek(now), 14).getTime();
       var jobs = r[0].filter(function (v) { return time(v.start_at) < afterMon; }).map(function (v) { var o = off[v.id], st = new Date(v.start_at);
         return { id: v.id, day: ymd(st), dayText: shortDay(ymd(st)), time: v.all_day ? 'Any time' : clock(st), endTime: v.all_day || !v.end_at ? '' : clock(new Date(v.end_at)), client: v.client_name || '', what: v.title || '', address: [v.street, v.city].filter(Boolean).join(', '),
           notes: v.instructions || '', hot: hot[v.id] || [], crew: (v.crew || []).filter(String), done: !!v.is_complete, next: st.getTime() >= nextMon, offer: o ? o.status : '', offerNote: o ? o.note : '' }; });
-      return { updated: now.toISOString(), built: CFG.version, version: CFG.version, me: { name: me.name, role: 'cleaner', cleaner: true },
+      return { loadWarnings: warnings(), updated: now.toISOString(), built: CFG.version, version: CFG.version, me: { name: me.name, role: 'cleaner', cleaner: true },
         mine: { id: me.id, jobs: jobs, days: cleanDays(a.days), hoursWanted: a.hours_wanted == null ? '' : a.hours_wanted, note: a.note || '', unavailable: r[3].map(unavView), answerBy: CFG.answerBy,
           waiting: jobs.filter(function (j) { return j.offer === 'waiting'; }).length } };
     });

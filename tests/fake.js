@@ -98,6 +98,7 @@ window.HUBFAKE = (function () {
   Q.prototype.upsert = function (rows, o) { this.op = { t: 'upsert', rows: [].concat(rows), keys: String((o && o.onConflict) || 'id').split(','), ignore: !!(o && o.ignoreDuplicates) }; return this; };
   Q.prototype.delete = function () { this.op = { t: 'delete' }; return this; };
   Q.prototype.run = function () {
+    if ((window.FAKE_FAIL || []).indexOf(this.table) >= 0) return { data: null, error: { code: '42501', message: 'made-up failure for the test' } };
     var op = this.op, tb = this.table, T = DB[tb] || (DB[tb] = []), self = this;
     if (!op) return { data: this.rows, error: null };
     var todoMine = function (id) { var t = DB.todos.filter(function (x) { return x.id === id; })[0]; return t && (t.owner_role ? t.owner_role === role : t.assignees.indexOf(myId()) >= 0); };
@@ -143,6 +144,7 @@ window.HUBFAKE = (function () {
       var q = new Q(rows); q.table = t; return q;
     },
     rpc: function (name, a) {
+      if ((window.FAKE_FAIL || []).indexOf(name) >= 0) return Promise.resolve({ data: null, error: { code: '42501', message: 'made-up failure for the test' } });
       if (name === 'push_subscribe') { DB.push_subs = DB.push_subs.filter(function (x) { return x.endpoint !== a.p_endpoint; }); DB.push_subs.push({ endpoint: a.p_endpoint, person_id: myId(), label: a.p_label }); return ok(null); }
       if (name === 'push_unsubscribe') { DB.push_subs = DB.push_subs.filter(function (x) { return x.endpoint !== a.p_endpoint; }); return ok(null); }
       if (name === 'push_mark_current') { window.FAKE_MARKED = (window.FAKE_MARKED || 0) + 1; return ok(2); }
