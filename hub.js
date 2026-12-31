@@ -7,7 +7,7 @@
     url: 'https://gshpvmuwjpgzmxjqiewp.supabase.co',
     key: 'sb_publishable_fVMD-KLmh2KqUX6t446dCQ_-SAspNaR',
     tz: 'America/New_York',
-    version: '2026.12.31.2',
+    version: '2026.12.31.3',
     graceMin: 10,
     answerBy: 'Thursday at 6 PM',   // when the office would like job offers answered by
     showArrivals: true,  // first clock-in against the visit's start time. Information for the office, not a score sent to anyone.
@@ -16,7 +16,7 @@
      Server functions get longer: an A.I.V.A. answer can take more time than a database read. */
   function timedFetch(input, init) {
     init = init || {};
-    var url = String((input && input.url) || input), ms = window.HUB_TIMEOUT_MS || (/\/functions\/v1\//.test(url) ? 90000 : 20000);
+    var url = String((input && input.url) || input), ms = window.HUB_TIMEOUT_MS || (/\/functions\/v1\//.test(url) ? 150000 : 20000);
     var ctl = new AbortController(), why = function () { try { return new DOMException('No answer from the hub after ' + Math.round(ms / 1000) + ' seconds. Check your connection and try again.', 'TimeoutError'); } catch (x) { var e = new Error('No answer from the hub. Check your connection and try again.'); e.name = 'TimeoutError'; return e; } };
     var t = setTimeout(function () { ctl.abort(why()); }, ms);
     if (init.signal) { if (init.signal.aborted) ctl.abort(init.signal.reason); else init.signal.addEventListener('abort', function () { ctl.abort(init.signal.reason); }, { once: true }); }
