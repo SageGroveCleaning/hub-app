@@ -584,6 +584,18 @@ const ok = (cond, label) => { checks++; if (!cond) { problems++; console.log('PR
       ok(await d.page.evaluate(() => [...document.querySelectorAll('.tp-sheet button')].filter(b => { const r = b.getBoundingClientRect(); return r.width && r.top < 160 && r.right > innerWidth - 84; }).length === 0), 'Duo folded: pop-up buttons stay clear of the clock pill');
       await d.page.keyboard.press('Escape'); await d.page.evaluate(() => { const c = document.querySelector('.tp-sheet [data-close]'); if (c) c.click(); }); await d.page.waitForTimeout(400);
     }
+    if (w === 669) {   // 600px and wider the pop-up is centered: its top stays at least 16 px down and the whole pop-up fits
+      await d.page.click('#menuBtn'); await d.page.waitForTimeout(700);
+      const sx = await d.page.evaluate(() => { const r = document.querySelector('.tp-sheet .tp-sx').getBoundingClientRect(); return [r.top, r.bottom]; });
+      ok(sx[0] >= 16 && sx[1] <= 951, 'Duo open: centered pop-up starts below the top edge and fits on screen');
+      await d.page.keyboard.press('Escape'); await d.page.evaluate(() => { const c = document.querySelector('.tp-sheet [data-close]'); if (c) c.click(); }); await d.page.waitForTimeout(400);
+      ok(await d.page.evaluate(() => !document.documentElement.hasAttribute('data-full')), 'in a browser tab the page height is left alone');
+      const st = await d.page.evaluate(() => { const S = window.HUBLAYOUT.screenTall, was = Object.getOwnPropertyDescriptor(Navigator.prototype, 'standalone');
+        Object.defineProperty(navigator, 'standalone', { value: true, configurable: true });
+        const r = [S(669, 951, true, 466, 678), S(466, 640, true, 466, 678), S(390, 790, false, 390, 844), S(390, 600, false, 390, 844), S(844, 390, false, 390, 844)];
+        delete navigator.standalone; return r; });
+      ok(st.join() === '951,678,844,0,390', 'Home Screen app: the full screen height is worked out for the Duo and other iPhones (' + st.join() + ')');
+    }
     if (w === 466) {   // fold and unfold mid-task keeps the tab and what was typed
       await tabTo(d.page, 'clients'); await d.page.fill('#clientQ', 'Oka'); await d.page.setViewportSize({ width: 669, height: 951 }); await d.page.waitForTimeout(500);
       ok(await d.page.inputValue('#clientQ') === 'Oka' && await d.page.isVisible('#tab-clients'), 'Duo: unfolding keeps the open tab and the search text');

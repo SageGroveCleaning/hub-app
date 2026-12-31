@@ -602,6 +602,12 @@ body.gated #app,body.gated>.nav{display:none}
 /* folded Duo: pop-ups start below the clock pill so their close buttons and titles stay tappable */
 .tp-sheet .tp-sx{max-height:min(92dvh,calc(100dvh - var(--duo-top,0px)))}
 .tp-sheet .tp-sx.tall{height:min(94dvh,calc(100dvh - var(--duo-top,0px)))}
+/* 600px and wider the sheet is centered: keep its top (and Close button) below the clock, and shorten it to fit */
+@media(min-width:600px){ .tp-sheet{padding-top:max(16px,calc(env(safe-area-inset-top,0px) + 8px));padding-bottom:16px;box-sizing:border-box}
+  .tp-sheet .tp-sx{max-height:calc(100dvh - max(16px,calc(env(safe-area-inset-top,0px) + 8px)) - 16px)}
+  .tp-sheet .tp-sx.tall{height:calc(100dvh - max(16px,calc(env(safe-area-inset-top,0px) + 8px)) - 16px)} }
+/* Home Screen app on an iPhone: short pages leave a gap at the bottom (WebKit bug 301108), so the page is at least the screen's height */
+html[data-full]{min-height:var(--full)}
 button.updbar{border:0;font:inherit;text-align:left;cursor:pointer}
 .pushbox{border:1px solid var(--tp-line);border-radius:14px;padding:12px 14px;background:var(--tp-card2)}
 .pushbox p{margin:0 0 10px;font-size:14px;line-height:1.45;color:var(--tp-ink2)} .pushbox .acts{margin-top:10px}
@@ -2886,11 +2892,27 @@ a.tp-hbtn{display:inline-flex;align-items:center;justify-content:center;text-dec
   document.body.classList.toggle('compact', savedCompact === null ? window.innerWidth < 500 : savedCompact === '1');
   // iPhone Duo folded: iOS draws the clock pill down the right edge and may report no inset for it, so pad by hand
   (function () {
-    var set = function () { var lo = Math.min(screen.width, screen.height), hi = Math.max(screen.width, screen.height);
+    // how far the clock reaches down, read from a hidden element padded with env()
+    var edge = document.createElement('i'); edge.setAttribute('aria-hidden', 'true');
+    edge.style.cssText = 'position:fixed;top:0;left:0;width:0;height:0;visibility:hidden;pointer-events:none;padding-top:env(safe-area-inset-top,0px)';
+    document.documentElement.appendChild(edge);
+    // the whole screen's height for a Home Screen app on an iPhone; 0 when it can't be told (same as screenTall in the Almanac app)
+    var screenTall = function (w, h, duo, lo, hi) {
+      if (navigator.standalone !== true) return 0;
+      var f = duo ? ({ 466: 678, 469: 669, 669: 951, 951: 669, 678: 466, 594: 466 })[w] || 0 : (w > h ? lo : hi);
+      return f >= h && f - h < 100 ? f : 0;   // anything else is a size on its way to being another one
+    };
+    window.HUBLAYOUT = { screenTall: screenTall };
+    var set = function () { var lo = Math.min(screen.width, screen.height), hi = Math.max(screen.width, screen.height), E = document.documentElement;
       var duo = lo === 466 && hi === 678 && innerWidth === lo && innerHeight > innerWidth;
-      document.documentElement.style.setProperty('--duo-strip', duo ? '84px' : '0px');
-      document.documentElement.style.setProperty('--duo-top', duo ? '164px' : '0px'); };
-    set(); addEventListener('resize', set);
+      E.style.setProperty('--duo-strip', duo ? '84px' : '0px');
+      E.style.setProperty('--duo-top', duo ? '164px' : '0px');
+      // short pages leave a gap at the bottom of the Home Screen app (WebKit bug 301108): when the clock inset is 20 or more, html is the full screen height
+      var top = parseFloat(getComputedStyle(edge).paddingTop) || 0;
+      var full = top >= 20 ? screenTall(E.clientWidth, innerHeight, lo === 466 && hi === 678, lo, hi) : 0;
+      if (full) { E.style.setProperty('--full', full + 'px'); E.setAttribute('data-full', ''); } else { E.style.removeProperty('--full'); E.removeAttribute('data-full'); } };
+    var burst = function () { [0, 60, 350, 900].forEach(function (t) { setTimeout(set, t); }); };
+    set(); addEventListener('resize', set); ['orientationchange', 'pageshow'].forEach(function (n) { addEventListener(n, burst); });
   })();
   // folding and unfolding changes the width: redraw what is drawn to a measured width (the forecast chart), never while someone is typing
   (function () {
